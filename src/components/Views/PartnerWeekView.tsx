@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { UserProfile, WeeklyData } from '../../types';
 import { SubjectCard } from '../SubjectCard';
 import { NotepadModule } from '../NotepadModule';
@@ -27,10 +27,9 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
     totalCombined > 0 ? Math.round((userMetrics.finalScore / totalCombined) * 100) : 50;
 
   return (
-    <div className="space-y-6">
-      {/* Unified Partner Live Dashboard Card */}
-      <section className="rounded-2xl overflow-hidden bg-gradient-to-b from-[#131b2b]/95 to-[#0d131f]/98 border border-slate-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-16px_rgba(0,0,0,0.75)]">
-        {/* Header Row */}
+    <div className="space-y-5">
+      {/* Unified Partner Header + Head-to-Head Scoreboard */}
+      <section className="glass-panel rounded-2xl overflow-hidden">
         <div className="p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800/80">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-400">
@@ -55,9 +54,7 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
             {/* You */}
             <div className="flex items-center justify-between p-4 rounded-xl bg-slate-950/65 border border-emerald-500/25">
               <div>
-                <div className="text-xs font-bold text-emerald-400">
-                  أنت · {userProfile.name.split(' ')[0]}
-                </div>
+                <div className="text-xs font-bold text-emerald-400">أنت · {userProfile.name.split(' ')[0]}</div>
                 <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
                   إكمال {userMetrics.completionRate}% · بونص +{userMetrics.bonusPoints}
                 </div>
@@ -120,11 +117,8 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
           </div>
         </div>
 
-        {/* Partner 4-Cell Hairline KPI Grid */}
-        <div
-          className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-800/80 border-t border-slate-800/80"
-          dir="ltr"
-        >
+        {/* Partner 4-Column Hairline KPI Bar */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-800/80 border-t border-slate-800/80" dir="ltr">
           <div className="p-3.5 sm:px-6">
             <div className="text-[11px] font-medium text-slate-400">Partner Target</div>
             <div className="text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-0.5">
@@ -155,30 +149,24 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
         </div>
       </section>
 
-      {/* Partner Subject Cards */}
-      <div className="space-y-4">
-        <h3 className="text-lg font-extrabold text-white flex items-center gap-2">
-          <Users className="w-5 h-5 text-violet-400" />
-          <span>تفاصيل مواد الشريك</span>
-        </h3>
+      {/* Partner Subjects Grid */}
+      <section className="space-y-3.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base sm:text-lg font-extrabold text-white">تفاصيل مواد الشريك</h3>
+          <span className="text-xs text-slate-400 tabular-nums">
+            {partnerData.subjectGoals.length} مواد
+          </span>
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {partnerData.subjectGoals.map((item) => (
-            <SubjectCard
-              key={item.subjectId}
-              item={item}
-              isPartnerView={true}
-            />
+            <SubjectCard key={item.subjectId} item={item} isPartnerView />
           ))}
         </div>
-      </div>
+      </section>
 
-      {/* Partner Notes Readonly */}
-      <NotepadModule
-        initialNotes={partnerData.notes}
-        onSaveNotes={() => {}}
-        isReadOnly={true}
-      />
+      {/* Partner Read-Only Notes */}
+      <NotepadModule initialNotes={partnerData.notes} onSaveNotes={() => {}} isReadOnly />
     </div>
   );
 };
