@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import {
   CalendarDays,
   Users,
@@ -7,11 +6,10 @@ import {
   Trophy,
   Layers,
   RotateCcw,
-  Sparkles,
   Zap,
   LogOut,
   Flame,
-  Target,
+  Timer,
 } from 'lucide-react';
 import { TabView, UserProfile } from '../types';
 
@@ -20,6 +18,10 @@ interface NavbarProps {
   setActiveTab: (tab: TabView) => void;
   userProfile: UserProfile;
   backlogCount?: number;
+  isFocusRunning?: boolean;
+  isFocusOvertime?: boolean;
+  focusDisplayTime?: string;
+  isPartnerFocusing?: boolean;
   onOpenLoginModal: () => void;
   onOpenFirebaseModal?: () => void;
   onSwitchProfile: () => void;
@@ -32,9 +34,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   userProfile,
   backlogCount = 0,
-  onOpenLoginModal,
+  isFocusRunning = false,
+  isFocusOvertime = false,
+  focusDisplayTime,
+  isPartnerFocusing = false,
   onOpenFirebaseModal,
-  onSwitchProfile,
   onResetNewWeek,
   onLogout,
 }) => {
@@ -44,189 +48,235 @@ export const Navbar: React.FC<NavbarProps> = ({
       labelAr: 'أسبوعي',
       labelEn: 'My Week',
       icon: CalendarDays,
-      badgeColor: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
     },
     {
       id: 'PARTNER_WEEK' as TabView,
       labelAr: 'الشريك',
-      labelEn: "Partner's Week",
+      labelEn: 'Partner',
       icon: Users,
-      badgeColor: 'bg-violet-500/20 text-violet-400 border-violet-500/30',
+    },
+    {
+      id: 'FOCUS' as TabView,
+      labelAr: 'تركيز',
+      labelEn: 'Focus',
+      icon: Timer,
+    },
+    {
+      id: 'BACKLOG' as TabView,
+      labelAr: 'متراكم',
+      labelEn: 'Backlog',
+      icon: Layers,
+      count: backlogCount,
+    },
+    {
+      id: 'HALL_OF_FAME' as TabView,
+      labelAr: 'الأبطال',
+      labelEn: 'Champions',
+      icon: Trophy,
     },
     {
       id: 'HISTORY' as TabView,
       labelAr: 'السجل',
       labelEn: 'History',
       icon: Archive,
-      badgeColor: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-    },
-    {
-      id: 'HALL_OF_FAME' as TabView,
-      labelAr: 'الأبطال',
-      labelEn: 'Hall of Fame',
-      icon: Trophy,
-      badgeColor: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
-    },
-    {
-      id: 'BACKLOG' as TabView,
-      labelAr: 'المتراكمات',
-      labelEn: 'Backlog',
-      icon: Layers,
-      badgeColor: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
-      count: backlogCount,
-    },
-    {
-      id: 'URT_TRACKER' as TabView,
-      labelAr: 'URT Tracker',
-      labelEn: 'URT Tracker',
-      icon: Target,
-      badgeColor: 'bg-fuchsia-500/20 text-fuchsia-400 border-fuchsia-500/30',
     },
   ];
 
+  const initials = userProfile.name
+    .split(' ')
+    .map((n) => n[0])
+    .join('');
+
   return (
     <>
-      {/* Top Main Navbar */}
-      <header className="sticky top-0 z-40 w-full glass-panel border-b border-slate-800/80 px-2 sm:px-6 py-2.5 transition-all">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          {/* Logo & Brand */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-500 via-teal-500 to-violet-600 p-0.5 shadow-md flex items-center justify-center shrink-0">
-              <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 fill-emerald-400/20" />
-              </div>
+      {/* Top Command Bar */}
+      <header className="sticky top-0 z-40 w-full surface-nav border-b px-3 sm:px-6 h-15 flex items-center">
+        <div className="max-w-7xl w-full mx-auto flex items-center justify-between gap-4">
+          {/* Zone 1: Crisp Brand Lockup */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('MY_WEEK')}
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
+          >
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 via-teal-500 to-emerald-600 flex items-center justify-center shadow-sm shadow-emerald-500/20">
+              <Zap className="w-4 h-4 text-slate-950 fill-slate-950" />
             </div>
+            <span className="text-base sm:text-lg font-extrabold tracking-tight text-white font-['Outfit'] whitespace-nowrap">
+              Duo<span className="text-emerald-400">Tracker</span>
+            </span>
+          </button>
 
-            <div>
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white font-['Outfit']">
-                Duo<span className="text-emerald-400">Tracker</span>
-              </h1>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
-                Weekly study goals & head-to-head partner tracker
-              </p>
-            </div>
-          </div>
-
-          {/* Desktop Navigation Tabs */}
-          <nav className="hidden lg:flex items-center gap-1.5 bg-slate-900/80 p-1.5 rounded-2xl border border-slate-800">
+          {/* Zone 2: Clean Desktop Navigation */}
+          <nav className="hidden lg:flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800/80">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
+              const isFocusTab = tab.id === 'FOCUS';
 
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
-                      ? 'text-white shadow-md'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                      ? 'bg-slate-800/95 text-white shadow-sm ring-1 ring-white/10'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/60'
                   }`}
                 >
-                  {isActive && (
-                    <motion.div
-                      layoutId="activeTabIndicator"
-                      className="absolute inset-0 bg-gradient-to-r from-slate-800 via-slate-800 to-slate-800/90 rounded-xl border border-slate-700/60 shadow-inner"
-                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isFocusTab && isFocusOvertime
+                        ? 'text-amber-400'
+                        : isActive
+                          ? 'text-emerald-400'
+                          : 'text-slate-500'
+                    }`}
+                  />
+                  <span>{tab.labelEn}</span>
+
+                  {isFocusTab && isFocusRunning && focusDisplayTime && activeTab !== 'FOCUS' && (
+                    <span
+                      dir="ltr"
+                      className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                        isFocusOvertime
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                      }`}
+                    >
+                      {focusDisplayTime}
+                    </span>
+                  )}
+
+                  {isFocusTab && !isFocusRunning && isPartnerFocusing && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse"
+                      title="Partner is focusing live"
                     />
                   )}
-                  <span className="relative z-10 flex items-center gap-2">
-                    <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-400' : 'text-slate-400'}`} />
-                    <span>{tab.labelEn}</span>
-                    {tab.count !== undefined && tab.count > 0 && (
-                      <span className="px-1.5 py-0.2 text-[10px] font-extrabold rounded-full bg-amber-500 text-slate-950">
-                        {tab.count}
-                      </span>
-                    )}
-                  </span>
+
+                  {tab.count !== undefined && tab.count > 0 && (
+                    <span className="text-[10px] font-mono font-extrabold text-amber-400 tabular-nums">
+                      ({tab.count})
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          {/* User Controls & Profile Actions */}
+          {/* Zone 3: Streamlined Utility & Account Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Firebase Live Server Status Button */}
             {onOpenFirebaseModal && (
               <button
+                type="button"
                 onClick={onOpenFirebaseModal}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
-                title="Firebase Cloud Database Status"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-amber-400 border border-slate-800 hover:border-amber-500/40 transition-colors flex items-center justify-center cursor-pointer shrink-0"
+                title="Firebase Cloud Sync Status"
+                aria-label="Firebase Cloud Sync Status"
               >
-                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400/20" />
-                <span className="hidden sm:inline text-[11px] text-emerald-400">Firebase Live</span>
+                <Flame className="w-4 h-4" />
               </button>
             )}
 
-            {/* Reset Week Button */}
             <button
+              type="button"
               onClick={onResetNewWeek}
-              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors hidden md:flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              className="h-9 px-3 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 transition-colors hidden md:flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               title="Archive current week and start a new week"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+              <RotateCcw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>New Week</span>
             </button>
 
-            {/* User Profile Badge (Locked - Read Only) */}
             <div
-              className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center gap-1.5 sm:gap-2 text-xs font-bold text-slate-200 select-none max-w-[140px] sm:max-w-none"
+              className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center gap-2 select-none max-w-[138px] sm:max-w-none"
               title={`Logged in as ${userProfile.name}`}
             >
-              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-extrabold text-[9px] sm:text-[10px] shrink-0">
-                {userProfile.name.split(' ').map(n => n[0]).join('')}
+              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-extrabold text-[10px] shrink-0">
+                {initials}
               </div>
-              <div className="text-left min-w-0 flex-1">
-                <div className="text-white text-[11px] sm:text-xs font-bold leading-none truncate">{userProfile.name}</div>
-                <div className="text-[9px] sm:text-[10px] text-emerald-400 font-normal leading-none mt-0.5 truncate">
+              <div className="text-left min-w-0 leading-none">
+                <div className="text-white text-[11px] sm:text-xs font-bold truncate">
+                  {userProfile.name.split(' ')[0]}
+                </div>
+                <div className="text-[9.5px] text-slate-400 mt-0.5 truncate">
                   {userProfile.track === 'SCI_MATH' ? 'Sci Math' : 'Sci Bio'}
                 </div>
               </div>
             </div>
 
-            {/* Logout Button */}
             <button
+              type="button"
               onClick={onLogout}
-              className="p-1.5 sm:p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors shrink-0 cursor-pointer"
-              title="Log out from account"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-slate-900/90 hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-slate-800 hover:border-rose-500/35 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+              title="Log out"
+              aria-label="Log out"
             >
-              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />
+              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 glass-panel border-t border-slate-800/90 px-1 py-1.5">
-        <div className="grid grid-cols-6 gap-0.5 sm:gap-1 max-w-xl mx-auto">
+      {/* Compact Mobile Bottom Dock */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 surface-nav border-t px-1.5 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <div className="grid grid-cols-6 gap-0.5 max-w-xl mx-auto">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
+            const isFocusTab = tab.id === 'FOCUS';
 
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl transition-all ${
+                className={`relative flex flex-col items-center justify-center py-1.5 px-0.5 rounded-lg transition-colors duration-150 cursor-pointer ${
                   isActive
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold'
+                    ? 'bg-emerald-500/12 text-emerald-300'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
+                {isActive && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-0.5 rounded-full bg-emerald-400" />
+                )}
+
                 {tab.count !== undefined && tab.count > 0 && (
-                  <span className="absolute top-1 right-1 sm:right-2 w-4 h-4 text-[9px] font-black rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm">
+                  <span className="absolute top-0.5 right-1 min-w-[15px] h-[15px] px-0.5 text-[9px] font-black rounded-full bg-amber-400 text-slate-950 flex items-center justify-center tabular-nums">
                     {tab.count}
                   </span>
                 )}
-                <Icon className={`w-4 h-4 sm:w-5 sm:h-5 mb-0.5 ${isActive ? 'text-emerald-400 scale-110' : 'text-slate-400'}`} />
-                <span className="text-[10px] font-semibold text-center leading-tight truncate w-full">
+
+                {isFocusTab && (isFocusRunning || isPartnerFocusing) && (
+                  <span
+                    className={`absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full animate-pulse ${
+                      isFocusOvertime
+                        ? 'bg-amber-400'
+                        : isFocusRunning
+                          ? 'bg-emerald-400'
+                          : 'bg-violet-400'
+                    }`}
+                  />
+                )}
+
+                <Icon
+                  className={`w-4 h-4 mb-0.5 ${
+                    isFocusTab && isFocusOvertime
+                      ? 'text-amber-400'
+                      : isActive
+                        ? 'text-emerald-400'
+                        : 'text-slate-500'
+                  }`}
+                />
+                <span className="text-[9.5px] font-semibold leading-tight truncate w-full text-center">
                   {tab.labelAr}
                 </span>
               </button>
             );
           })}
         </div>
-      </div>
+      </nav>
     </>
   );
 };

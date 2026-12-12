@@ -70,7 +70,43 @@ export interface PastWeekRecord {
   completedAt: string;
 }
 
-export type TabView = 'MY_WEEK' | 'PARTNER_WEEK' | 'HISTORY' | 'HALL_OF_FAME' | 'BACKLOG' | 'URT_TRACKER';
+export type TabView = 'MY_WEEK' | 'PARTNER_WEEK' | 'FOCUS' | 'HISTORY' | 'HALL_OF_FAME' | 'BACKLOG';
+
+export interface FocusDailyRecord {
+  date: string; // YYYY-MM-DD (local date)
+  totalMinutesToday: number;
+  dailyGoalMinutes: number;
+  completedSessionsCount: number;
+}
+
+export interface UserFocusData {
+  userId: string;
+  userName: string;
+  todayDate: string; // YYYY-MM-DD
+  totalMinutesToday: number;
+  dailyGoalMinutes: number; // editable per user, default 360 mins (6 hours)
+  completedSessionsCount: number;
+  currentStreak: number; // consecutive days where totalMinutesToday >= dailyGoalMinutes
+  isFocusing: boolean;
+  isOvertime?: boolean;
+  sessionStartTime: number | null; // Unix ms timestamp for live partner presence
+  sessionTargetMinutes?: number | null;
+  days: Record<string, FocusDailyRecord>; // Historical daily records keyed by YYYY-MM-DD
+  lastUpdated: string;
+}
+
+export type FocusTimerStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'OVERTIME';
+
+export interface FocusTimerPersistedState {
+  userId: string;
+  status: FocusTimerStatus;
+  targetDurationMs: number;
+  startedAt: number | null; // Date.now() when current active interval began
+  accumulatedMs: number; // ms accumulated prior to current interval
+  overtimeNotified: boolean;
+  sessionStartTime: number | null; // Original session start timestamp
+  sessionDate: string; // YYYY-MM-DD when session started
+}
 
 export interface SubjectBacklogItem {
   subjectId: string;
@@ -89,25 +125,6 @@ export interface UserBacklogData {
   track: TrackType;
   lastUpdated: string;
   items: SubjectBacklogItem[];
-}
-
-export interface UrtRow {
-  id: string;
-  title: string;          // عنوان (e.g. Test / Exam title)
-  questionsCount: string; // عدد الأسئلة (e.g. 50)
-  score: string;          // الدرجة (e.g. 48/50 or 96%)
-  duration: string;       // الوقت (e.g. 45 min)
-  notes?: string;         // ملاحظات اختيارية
-  createdAt?: string;
-}
-
-export interface UserUrtTrackerData {
-  userId: string;
-  userName: string;
-  track: TrackType;
-  lastUpdated: string;
-  // Map of subject key ('physics', 'chemistry', 'math' | 'biology', 'mechanics' | 'geology') to array of rows
-  tables: Record<string, UrtRow[]>;
 }
 
 export interface SubjectDef {

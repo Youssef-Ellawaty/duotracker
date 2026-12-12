@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, Zap, CheckCircle2, Flame, Award, ShieldCheck, Sparkles, AlertCircle } from 'lucide-react';
+import { Users, ShieldCheck } from 'lucide-react';
 import { UserProfile, WeeklyData } from '../../types';
 import { SubjectCard } from '../SubjectCard';
 import { NotepadModule } from '../NotepadModule';
@@ -22,101 +22,138 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
   const partnerTrack = getTrackForName(userProfile.partnerName, userProfile.partnerTrack);
 
   const scoreDiff = userMetrics.finalScore - partnerMetrics.finalScore;
+  const totalCombined = userMetrics.finalScore + partnerMetrics.finalScore;
+  const userSharePct =
+    totalCombined > 0 ? Math.round((userMetrics.finalScore / totalCombined) * 100) : 50;
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 glass-panel p-5 rounded-3xl border border-slate-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-400 border border-violet-500/40 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              Live View
-            </span>
-            <span className="text-xs text-slate-400">{partnerData.weekTitle}</span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white mt-1 font-['Outfit']">
-            Partner's Dashboard: <span className="text-violet-400">{userProfile.partnerName}</span>
-          </h2>
-        </div>
-
-        <div className="px-4 py-2 rounded-xl bg-violet-500/10 border border-violet-500/30 text-violet-300 text-xs font-bold flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-violet-400" />
-          <span>Track: {partnerTrack === 'SCI_MATH' ? 'علمي رياضة (Math)' : 'علمي علوم (Biology)'}</span>
-        </div>
-      </div>
-
-      {/* Head-to-Head Comparison Card */}
-      <div className="glass-panel p-5 rounded-3xl border border-violet-500/30 bg-gradient-to-r from-violet-950/30 via-slate-900/90 to-emerald-950/30 glow-violet">
-        <h3 className="text-sm font-extrabold text-white mb-3 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-violet-400" />
-          <span>مقارنة الأداء المباشر للأسبوع الحالي</span>
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Your Box */}
-          <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-right">
-            <div className="text-xs text-emerald-400 font-bold mb-1">أنت ({userProfile.name})</div>
-            <div className="text-2xl font-black text-white font-mono">
-              {userMetrics.finalScore} <span className="text-xs font-normal text-slate-400">نقطة</span>
+      {/* Unified Partner Live Dashboard Card */}
+      <section className="rounded-2xl overflow-hidden bg-gradient-to-b from-[#131b2b]/95 to-[#0d131f]/98 border border-slate-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_-16px_rgba(0,0,0,0.75)]">
+        {/* Header Row */}
+        <div className="p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800/80">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <span className="font-bold text-violet-400">Partner Live</span>
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span>{partnerData.weekTitle}</span>
             </div>
-            <p className="text-xs text-slate-300 mt-1 font-semibold">
-              نسبة الإنجاز {userMetrics.completionRate}% + بونص {userMetrics.bonusPoints}
-            </p>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white mt-0.5 tracking-tight font-['Outfit']">
+              {userProfile.partnerName}
+            </h2>
           </div>
 
-          {/* Partner Box */}
-          <div className="p-4 rounded-2xl bg-violet-500/10 border border-violet-500/30 text-right">
-            <div className="text-xs text-violet-400 font-bold mb-1">الشريك ({userProfile.partnerName})</div>
-            <div className="text-2xl font-black text-white font-mono">
-              {partnerMetrics.finalScore} <span className="text-xs font-normal text-slate-400">نقطة</span>
+          <div className="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
+            <span>{partnerTrack === 'SCI_MATH' ? 'علمي رياضة' : 'علمي علوم'}</span>
+          </div>
+        </div>
+
+        {/* Head-to-Head Arena Strip */}
+        <div className="p-4 sm:p-6 space-y-4 bg-gradient-to-r from-emerald-500/[0.04] via-transparent to-violet-500/[0.05]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* You */}
+            <div className="flex items-center justify-between p-4 rounded-xl bg-slate-950/65 border border-emerald-500/25">
+              <div>
+                <div className="text-xs font-bold text-emerald-400">
+                  أنت · {userProfile.name.split(' ')[0]}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                  إكمال {userMetrics.completionRate}% · بونص +{userMetrics.bonusPoints}
+                </div>
+              </div>
+              <div className="text-left font-mono tabular-nums" dir="ltr">
+                <div className="text-2xl sm:text-3xl font-black text-white leading-none">
+                  {userMetrics.finalScore}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 text-right">pts</div>
+              </div>
             </div>
-            <p className="text-xs text-slate-300 mt-1 font-semibold">
-              نسبة الإنجاز {partnerMetrics.completionRate}% + بونص {partnerMetrics.bonusPoints}
-            </p>
+
+            {/* Partner */}
+            <div className="flex items-center justify-between p-4 rounded-xl bg-slate-950/65 border border-violet-500/25">
+              <div>
+                <div className="text-xs font-bold text-violet-400">
+                  الشريك · {userProfile.partnerName.split(' ')[0]}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                  إكمال {partnerMetrics.completionRate}% · بونص +{partnerMetrics.bonusPoints}
+                </div>
+              </div>
+              <div className="text-left font-mono tabular-nums" dir="ltr">
+                <div className="text-2xl sm:text-3xl font-black text-white leading-none">
+                  {partnerMetrics.finalScore}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 text-right">pts</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Visual Tug-of-War Bar */}
+          <div className="space-y-2">
+            <div className="h-2 w-full rounded-full bg-slate-950 overflow-hidden flex" dir="ltr">
+              <div
+                className="h-full bg-gradient-to-r from-teal-400 to-emerald-500 transition-[width] duration-300"
+                style={{ width: `${userSharePct}%` }}
+              />
+              <div
+                className="h-full bg-gradient-to-r from-violet-500 to-purple-400 transition-[width] duration-300"
+                style={{ width: `${100 - userSharePct}%` }}
+              />
+            </div>
+
+            <div className="text-center text-xs font-bold">
+              {scoreDiff > 0 ? (
+                <span className="text-emerald-400 tabular-nums">
+                  أنت متقدم بفارق {scoreDiff} نقطة — حافظ على الصدارة!
+                </span>
+              ) : scoreDiff < 0 ? (
+                <span className="text-violet-300 tabular-nums">
+                  {userProfile.partnerName.split(' ')[0]} متقدم بـ {Math.abs(scoreDiff)} نقطة — سجل جلسات إضافية لتتفوق!
+                </span>
+              ) : (
+                <span className="text-amber-300 tabular-nums">
+                  تعادل تام برصيد {userMetrics.finalScore} نقطة لكل منكما
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Live Standing Text */}
-        <div className="mt-4 pt-3 border-t border-slate-800 text-center text-xs font-extrabold">
-          {scoreDiff > 0 ? (
-            <span className="text-emerald-400">
-              🔥 أداء ممتاز! أنت متقدم بفارق {scoreDiff} نقطة!
-            </span>
-          ) : scoreDiff < 0 ? (
-            <span className="text-violet-300">
-              ⚡ {userProfile.partnerName} متقدم بـ {Math.abs(scoreDiff)} نقطة. سجل جلسات إضافية لتتفوق!
-            </span>
-          ) : (
-            <span className="text-amber-300">
-              🤝 تعادل تام برصيد {userMetrics.finalScore} نقطة لكل منهما!
-            </span>
-          )}
-        </div>
-      </div>
+        {/* Partner 4-Cell Hairline KPI Grid */}
+        <div
+          className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-800/80 border-t border-slate-800/80"
+          dir="ltr"
+        >
+          <div className="p-3.5 sm:px-6">
+            <div className="text-[11px] font-medium text-slate-400">Partner Target</div>
+            <div className="text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-0.5">
+              {partnerMetrics.totalTarget}
+            </div>
+          </div>
 
-      {/* Partner Metrics Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="glass-card p-4 rounded-2xl border border-slate-800">
-          <div className="text-xs font-semibold text-slate-400 mb-2">مستهدف الشريك</div>
-          <div className="text-2xl font-black text-white font-mono">{partnerMetrics.totalTarget}</div>
-        </div>
+          <div className="p-3.5 sm:px-6">
+            <div className="text-[11px] font-medium text-slate-400">Completed</div>
+            <div className="text-xl sm:text-2xl font-black text-violet-400 font-mono tabular-nums mt-0.5">
+              {partnerMetrics.totalCompleted}
+            </div>
+          </div>
 
-        <div className="glass-card p-4 rounded-2xl border border-slate-800">
-          <div className="text-xs font-semibold text-slate-400 mb-2">الجلسات المكتملة</div>
-          <div className="text-2xl font-black text-violet-400 font-mono">{partnerMetrics.totalCompleted}</div>
-        </div>
+          <div className="p-3.5 sm:px-6">
+            <div className="text-[11px] font-medium text-slate-400">Completion</div>
+            <div className="text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-0.5">
+              {partnerMetrics.completionRate}%
+            </div>
+          </div>
 
-        <div className="glass-card p-4 rounded-2xl border border-slate-800">
-          <div className="text-xs font-semibold text-slate-400 mb-2">نسبة الإكمال</div>
-          <div className="text-2xl font-black text-white font-mono">{partnerMetrics.completionRate}%</div>
+          <div className="p-3.5 sm:px-6">
+            <div className="text-[11px] font-medium text-slate-400">Bonus Points</div>
+            <div className="text-xl sm:text-2xl font-black text-amber-300 font-mono tabular-nums mt-0.5">
+              +{partnerMetrics.bonusPoints}
+            </div>
+          </div>
         </div>
-
-        <div className="glass-card p-4 rounded-2xl border border-slate-800">
-          <div className="text-xs font-semibold text-slate-400 mb-2">نقاط البونص</div>
-          <div className="text-2xl font-black text-amber-400 font-mono">+{partnerMetrics.bonusPoints}</div>
-        </div>
-      </div>
+      </section>
 
       {/* Partner Subject Cards */}
       <div className="space-y-4">

@@ -2,7 +2,8 @@
  * DuoTracker - مزامنة لحظية سحابية كاملة عبر Google Firebase Firestore.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Navbar } from './components/Navbar';
 import { ChampionBanner } from './components/ChampionBanner';
 import { MyWeekView } from './components/Views/MyWeekView';
@@ -10,23 +11,24 @@ import { PartnerWeekView } from './components/Views/PartnerWeekView';
 import { HistoryView } from './components/Views/HistoryView';
 import { HallOfFameView } from './components/Views/HallOfFameView';
 import { BacklogView } from './components/Views/BacklogView';
-import { UrtTrackerView } from './components/Views/UrtTrackerView';
+import { FocusSessionsView } from './components/Views/FocusSessionsView';
+import { FocusPiPContent } from './components/Focus/FocusPiPContent';
+import { DraggableMiniTimer } from './components/Focus/DraggableMiniTimer';
 import { LoginModal } from './components/LoginModal';
 import { WeeklyGoalSetupModal } from './components/WeeklyGoalSetupModal';
 import { FirebaseConfigModal } from './components/FirebaseConfigModal';
-import { PastWeekRecord, TabView, UserBacklogData, UserProfile, UserUrtTrackerData, WeeklyData } from './types';
+import { PastWeekRecord, TabView, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from './types';
 import {
   PRESET_USERS,
   createInitialWeeklyData,
   syncWeeklyDataWithTrack,
   createInitialBacklogData,
   syncBacklogWithTrack,
-  createInitialUrtData,
-  syncUrtWithTrack,
+  createInitialFocusData,
   getTrackForName,
   weekKeyFor,
   backlogKeyFor,
-  urtKeyFor,
+  focusKeyFor,
   fetchRemoteProfile,
   persistProfile,
   fetchRemoteWeek,
@@ -35,9 +37,16 @@ import {
   persistPastWeeks,
   fetchRemoteBacklog,
   persistBacklog,
-  fetchRemoteUrt,
-  persistUrt,
+  fetchRemoteFocus,
+  persistFocus,
 } from './utils/storage';
+import {
+  applyDailyGoalChange,
+  applyFocusProgress,
+  normalizeFocusDataForToday,
+} from './utils/focusHelpers';
+import { useFocusTimer } from './hooks/useFocusTimer';
+import { useDocumentPiP } from './hooks/useDocumentPiP';
 import { calculateWeeklyScore } from './utils/scoreCalculator';
 import confetti from 'canvas-confetti';
 
@@ -73,15 +82,94 @@ export default function App() {
   const [partnerWeeklyData, setPartnerWeeklyData] = useState<WeeklyData | null>(null);
   const [myBacklogData, setMyBacklogData] = useState<UserBacklogData | null>(null);
   const [partnerBacklogData, setPartnerBacklogData] = useState<UserBacklogData | null>(null);
-  const [myUrtData, setMyUrtData] = useState<UserUrtTrackerData | null>(null);
-  const [partnerUrtData, setPartnerUrtData] = useState<UserUrtTrackerData | null>(null);
+  const [myFocusData, setMyFocusData] = useState<UserFocusData | null>(null);
+  const [partnerFocusData, setPartnerFocusData] = useState<UserFocusData | null>(null);
   const [pastWeeks, setPastWeeks] = useState<PastWeekRecord[]>([]);
+
+  const myFocusRef = useRef<UserFocusData | null>(null);
+  const userProfileRef = useRef<UserProfile | null>(null);
+  useEffect(() => {
+    myFocusRef.current = myFocusData;
+  }, [myFocusData]);
+  useEffect(() => {
+    userProfileRef.current = userProfile;
+  }, [userProfile]);
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(true);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState(false);
   const [isFirebaseModalOpen, setIsFirebaseModalOpen] = useState(false);
 
   const currentWeekInfo = calculateCurrentWeekInfo(scheduleConfig);
+
+  // Focus Sessions real-time save & presence callbacks (always read freshest refs)
+  const handleSaveFocusProgress = useCallback(
+    async (addedMinutes: number, incrementCompletedSessions: boolean) => {
+      const profile = userProfileRef.current;
+      if (!profile) return;
+      const base = myFocusRef.current || createInitialFocusData(profile.name);
+      const updated = applyFocusProgress(base, addedMinutes, incrementCompletedSessions);
+      myFocusRef.current = updated;
+      setMyFocusData(updated);
+      const saved = await persistFocus(profile.name, updated);
+      myFocusRef.current = saved;
+      setMyFocusData(saved);
+    },
+    []
+  );
+
+  const handleFocusPresenceChange = useCallback(
+    async (
+      isFocusing: boolean,
+      sessionStartTime: number | null,
+      targetMinutes: number | null,
+      isOvertime: boolean = false
+    ) => {
+      const profile = userProfileRef.current;
+      if (!profile) return;
+      const base = normalizeFocusDataForToday(
+        myFocusRef.current || createInitialFocusData(profile.name)
+      );
+      const updated: UserFocusData = {
+        ...base,
+        isFocusing,
+        isOvertime,
+        sessionStartTime,
+        sessionTargetMinutes: targetMinutes,
+        lastUpdated: new Date().toISOString(),
+      };
+      myFocusRef.current = updated;
+      setMyFocusData(updated);
+      await persistFocus(profile.name, updated);
+    },
+    []
+  );
+
+  const handleUpdateDailyFocusGoal = useCallback(async (newGoalMinutes: number) => {
+    const profile = userProfileRef.current;
+    if (!profile) return;
+    const base = myFocusRef.current || createInitialFocusData(profile.name);
+    const updated = applyDailyGoalChange(base, newGoalMinutes);
+    myFocusRef.current = updated;
+    setMyFocusData(updated);
+    const saved = await persistFocus(profile.name, updated);
+    myFocusRef.current = saved;
+    setMyFocusData(saved);
+  }, []);
+
+  // Lifted Focus Timer & Document PiP hooks so sessions stay alive across all tabs
+  const focusTimer = useFocusTimer({
+    userId: userProfile?.id || null,
+    onSaveProgress: handleSaveFocusProgress,
+    onPresenceChange: handleFocusPresenceChange,
+  });
+
+  const documentPiP = useDocumentPiP();
+
+  // Re-normalize Focus daily totals & streaks automatically on midnight calendar rollover
+  useEffect(() => {
+    setMyFocusData((prev) => (prev ? normalizeFocusDataForToday(prev) : prev));
+    setPartnerFocusData((prev) => (prev ? normalizeFocusDataForToday(prev) : prev));
+  }, [focusTimer.todayDateKey]);
 
   // التحقق من إعداد Firebase عند فتح التطبيق
   useEffect(() => {
@@ -94,15 +182,24 @@ export default function App() {
       const myTrack = getTrackForName(profile.name, profile.track);
       const partnerTrack = getTrackForName(profile.partnerName, profile.partnerTrack);
 
-      const [schedule, myWeek, partnerWeek, past, myBacklog, partnerBacklog, myUrt, partnerUrt] = await Promise.all([
+      const [
+        schedule,
+        myWeek,
+        partnerWeek,
+        past,
+        myBacklog,
+        partnerBacklog,
+        myFocus,
+        partnerFocus,
+      ] = await Promise.all([
         fetchScheduleFromFirebase(),
         fetchRemoteWeek(weekKeyFor(profile.name)),
         fetchRemoteWeek(weekKeyFor(profile.partnerName)),
         fetchRemotePastWeeks(),
         fetchRemoteBacklog(profile.name),
         fetchRemoteBacklog(profile.partnerName),
-        fetchRemoteUrt(profile.name),
-        fetchRemoteUrt(profile.partnerName),
+        fetchRemoteFocus(profile.name),
+        fetchRemoteFocus(profile.partnerName),
       ]);
 
       // مزامنة وتهيئة المتراكمات
@@ -126,25 +223,24 @@ export default function App() {
         await persistBacklog(profile.partnerName, initialPartnerBacklog);
       }
 
-      // مزامنة وتهيئة جداول URT Tracker
-      if (myUrt) {
-        const syncedMyUrt = syncUrtWithTrack(myUrt, myTrack);
-        setMyUrtData(syncedMyUrt);
-        await persistUrt(profile.name, syncedMyUrt);
+      // مزامنة وتهيئة بيانات Focus Sessions
+      if (myFocus) {
+        const normalizedMyFocus = normalizeFocusDataForToday(myFocus);
+        myFocusRef.current = normalizedMyFocus;
+        setMyFocusData(normalizedMyFocus);
       } else {
-        const initialMyUrt = createInitialUrtData(profile.name, myTrack);
-        setMyUrtData(initialMyUrt);
-        await persistUrt(profile.name, initialMyUrt);
+        const initialMyFocus = createInitialFocusData(profile.name);
+        myFocusRef.current = initialMyFocus;
+        setMyFocusData(initialMyFocus);
+        await persistFocus(profile.name, initialMyFocus);
       }
 
-      if (partnerUrt) {
-        const syncedPartnerUrt = syncUrtWithTrack(partnerUrt, partnerTrack);
-        setPartnerUrtData(syncedPartnerUrt);
-        await persistUrt(profile.partnerName, syncedPartnerUrt);
+      if (partnerFocus) {
+        setPartnerFocusData(normalizeFocusDataForToday(partnerFocus));
       } else {
-        const initialPartnerUrt = createInitialUrtData(profile.partnerName, partnerTrack);
-        setPartnerUrtData(initialPartnerUrt);
-        await persistUrt(profile.partnerName, initialPartnerUrt);
+        const initialPartnerFocus = createInitialFocusData(profile.partnerName);
+        setPartnerFocusData(initialPartnerFocus);
+        await persistFocus(profile.partnerName, initialPartnerFocus);
       }
 
       const validSchedule = safeSchedule(schedule);
@@ -375,13 +471,15 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    documentPiP.closeMiniTimer();
     setUserProfile(null);
     setMyWeeklyData(null);
     setPartnerWeeklyData(null);
     setMyBacklogData(null);
     setPartnerBacklogData(null);
-    setMyUrtData(null);
-    setPartnerUrtData(null);
+    setMyFocusData(null);
+    setPartnerFocusData(null);
+    myFocusRef.current = null;
     setPastWeeks([]);
     setScheduleConfig(EMPTY_SCHEDULE_CONFIG);
     setIsLoginModalOpen(true);
@@ -395,8 +493,8 @@ export default function App() {
     const partnerKey = weekKeyFor(userProfile.partnerName);
     const myBacklogKey = backlogKeyFor(userProfile.name);
     const partnerBacklogKey = backlogKeyFor(userProfile.partnerName);
-    const myUrtKey = urtKeyFor(userProfile.name);
-    const partnerUrtKey = urtKeyFor(userProfile.partnerName);
+    const myFocusKey = focusKeyFor(userProfile.name);
+    const partnerFocusKey = focusKeyFor(userProfile.partnerName);
     const myTrack = getTrackForName(userProfile.name, userProfile.track);
     const partnerTrack = getTrackForName(userProfile.partnerName, userProfile.partnerTrack);
 
@@ -445,17 +543,19 @@ export default function App() {
       }
     });
 
-    // 7. مزامنة URT Tracker لجداولي لحظياً
-    const unsubMyUrt = subscribeToFirebaseDoc('duotracker_urt', myUrtKey, (data) => {
-      if (data?.urt_data) {
-        setMyUrtData(syncUrtWithTrack(data.urt_data, myTrack));
+    // 7. مزامنة Focus Sessions لحظياً
+    const unsubMyFocus = subscribeToFirebaseDoc('duotracker_focus', myFocusKey, (data) => {
+      if (data?.focus_data) {
+        const normalized = normalizeFocusDataForToday(data.focus_data as UserFocusData);
+        myFocusRef.current = normalized;
+        setMyFocusData(normalized);
       }
     });
 
-    // 8. مزامنة URT Tracker لجداول الشريك لحظياً
-    const unsubPartnerUrt = subscribeToFirebaseDoc('duotracker_urt', partnerUrtKey, (data) => {
-      if (data?.urt_data) {
-        setPartnerUrtData(syncUrtWithTrack(data.urt_data, partnerTrack));
+    // 8. مزامنة Focus Sessions للشريك لحظياً
+    const unsubPartnerFocus = subscribeToFirebaseDoc('duotracker_focus', partnerFocusKey, (data) => {
+      if (data?.focus_data) {
+        setPartnerFocusData(normalizeFocusDataForToday(data.focus_data as UserFocusData));
       }
     });
 
@@ -466,8 +566,8 @@ export default function App() {
       unsubHistory();
       unsubMyBacklog();
       unsubPartnerBacklog();
-      unsubMyUrt();
-      unsubPartnerUrt();
+      unsubMyFocus();
+      unsubPartnerFocus();
     };
   }, [userProfile]);
 
@@ -485,13 +585,6 @@ export default function App() {
     setMyBacklogData(data);
     const saved = await persistBacklog(userProfile.name, data);
     setMyBacklogData(saved);
-  };
-
-  const handleUpdateMyUrt = async (data: UserUrtTrackerData) => {
-    if (!userProfile) return;
-    setMyUrtData(data);
-    const saved = await persistUrt(userProfile.name, data);
-    setMyUrtData(saved);
   };
 
   const handleSwitchProfile = async () => {
@@ -640,8 +733,13 @@ export default function App() {
   // ----- شاشات الحالة -----
   if (!userProfile || isLoadingData) {
     return (
-      <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col items-center justify-center gap-4">
-        {isLoadingData && <p className="text-sm text-slate-400 font-['Cairo']">جاري مزامنة بياناتك سحابياً من Firebase...</p>}
+      <div className="min-h-screen text-slate-100 flex flex-col items-center justify-center gap-4">
+        {isLoadingData && (
+          <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs font-semibold text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>جاري مزامنة بياناتك سحابياً...</span>
+          </div>
+        )}
         <LoginModal
           isOpen={isLoginModalOpen}
           onClose={() => setIsLoginModalOpen(false)}
@@ -659,8 +757,11 @@ export default function App() {
 
   if (!myWeeklyData || !partnerWeeklyData) {
     return (
-      <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex items-center justify-center">
-        <p className="text-sm text-slate-400 font-['Cairo']">جاري تحميل بيانات الأسبوع...</p>
+      <div className="min-h-screen text-slate-100 flex items-center justify-center">
+        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs font-semibold text-slate-300">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>جاري تحميل بيانات الأسبوع...</span>
+        </div>
       </div>
     );
   }
@@ -671,12 +772,16 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col font-['Cairo',sans-serif] pb-2 sm:pb-4">
+    <div className="min-h-screen text-slate-100 flex flex-col font-['Cairo',sans-serif]">
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         userProfile={userProfile}
         backlogCount={myBacklogPendingCount}
+        isFocusRunning={focusTimer.isRunning}
+        isFocusOvertime={focusTimer.isOvertime}
+        focusDisplayTime={focusTimer.displayTime}
+        isPartnerFocusing={Boolean(partnerFocusData?.isFocusing)}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
         onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)}
         onSwitchProfile={handleSwitchProfile}
@@ -720,6 +825,17 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'FOCUS' && (
+          <FocusSessionsView
+            myFocus={myFocusData || createInitialFocusData(userProfile.name)}
+            partnerFocus={partnerFocusData || createInitialFocusData(userProfile.partnerName)}
+            userProfile={userProfile}
+            timer={focusTimer}
+            pip={documentPiP}
+            onUpdateDailyGoal={handleUpdateDailyFocusGoal}
+          />
+        )}
+
         {activeTab === 'HISTORY' && <HistoryView pastWeeks={pastWeeks} userProfile={userProfile} />}
         {activeTab === 'HALL_OF_FAME' && <HallOfFameView pastWeeks={pastWeeks} userProfile={userProfile} />}
         {activeTab === 'BACKLOG' && myBacklogData && partnerBacklogData && (
@@ -730,30 +846,16 @@ export default function App() {
             onUpdateMyBacklog={handleUpdateMyBacklog}
           />
         )}
-        {activeTab === 'URT_TRACKER' && myUrtData && partnerUrtData && (
-          <UrtTrackerView
-            myUrt={myUrtData}
-            partnerUrt={partnerUrtData}
-            userProfile={userProfile}
-            onUpdateMyUrt={handleUpdateMyUrt}
-          />
-        )}
       </main>
 
-      <footer
-        className="mt-auto border-t border-slate-800/80 text-center text-xs text-slate-500 flex items-center justify-center mx-auto"
-        style={{ width: '366.6px', height: '160px', paddingTop: '0px', paddingBottom: '50px' }}
-      >
-        <div
-          className="max-w-7xl w-full mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3"
-          style={{ borderRadius: '8px', borderStyle: 'groove', height: '74.5875px' }}
-        >
-          <div className="text-sm font-bold text-emerald-400 font-['Cairo'] tracking-wide">
+      <footer className="mt-auto border-t border-slate-800/70 pb-20 lg:pb-6 pt-5 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+          <div className="font-bold text-slate-300 tracking-wide">
             طول ما احنا في ضهر بعض هنوصل مع بعض ❤️
           </div>
-          <div className="flex items-center gap-2 text-slate-300 font-bold text-xs bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-800">
-            <span className="text-pink-400">إيمي أحمد</span>
-            <span className="text-slate-500">&amp;</span>
+          <div className="flex items-center gap-2 text-slate-400 font-semibold">
+            <span className="text-emerald-400">إيمي أحمد</span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
             <span className="text-violet-400">يوسف اللواتي</span>
           </div>
         </div>
@@ -770,6 +872,18 @@ export default function App() {
         isOpen={isFirebaseModalOpen}
         onClose={() => setIsFirebaseModalOpen(false)}
       />
+
+      {/* True Always-on-Top Document Picture-in-Picture Portal */}
+      {documentPiP.pipContainer &&
+        createPortal(
+          <FocusPiPContent timer={focusTimer} onClose={documentPiP.closeMiniTimer} />,
+          documentPiP.pipContainer
+        )}
+
+      {/* Graceful Fallback: In-App Draggable Floating Mini Timer */}
+      {documentPiP.isFallbackOpen && (
+        <DraggableMiniTimer timer={focusTimer} onClose={documentPiP.closeMiniTimer} />
+      )}
     </div>
   );
 }

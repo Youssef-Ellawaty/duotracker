@@ -48,13 +48,13 @@
       },
       "required": ["id"]
     },
-    "UrtTrackerData": {
-      "title": "UrtTrackerData",
-      "description": "Cumulative URT tracker tables for 4 subjects (Physics, Chemistry, Math/Bio, Mechanics/Geology)",
+    "FocusData": {
+      "title": "FocusData",
+      "description": "Daily focus session tracking, goals, streaks, and live partner presence keyed by YYYY-MM-DD",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "urt_data": { "type": "object" },
+        "focus_data": { "type": "object" },
         "updated_at": { "type": "string" }
       },
       "required": ["id"]
@@ -77,9 +77,9 @@
       "schema": { "$ref": "#/entities/BacklogData" },
       "description": "Backlog sessions per subject for each student"
     },
-    "/duotracker_urt/{urtKey}": {
-      "schema": { "$ref": "#/entities/UrtTrackerData" },
-      "description": "Cumulative 4-table URT test results tracking"
+    "/duotracker_focus/{focusKey}": {
+      "schema": { "$ref": "#/entities/FocusData" },
+      "description": "Real-time daily focus minutes, goals, streaks, and active session presence per user"
     }
   }
 }

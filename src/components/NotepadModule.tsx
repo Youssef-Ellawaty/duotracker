@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Check, Save, Sparkles } from 'lucide-react';
+import { BookOpen, Check, Save } from 'lucide-react';
 
 interface NotepadModuleProps {
   initialNotes: string;
@@ -24,53 +24,50 @@ export const NotepadModule: React.FC<NotepadModuleProps> = ({
     setNotes(val);
     onSaveNotes(val);
     setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 2000);
+    window.setTimeout(() => setIsSaved(false), 1800);
   };
 
   return (
-    <div className="glass-panel rounded-3xl border border-slate-800 p-5 sm:p-6 shadow-xl relative overflow-hidden">
-      {/* Top Header */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
-            <BookOpen className="w-5 h-5" />
+    <section className="glass-panel rounded-2xl p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+            <BookOpen className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-base font-extrabold text-white">Weekly Notepad & Task List</h3>
-            <p className="text-xs text-slate-400">Write your study notes, reminders, and weekly tasks</p>
+            <h3 className="text-sm sm:text-base font-extrabold text-white">Weekly Notepad</h3>
+            <p className="text-[11px] text-slate-400">ملاحظاتك ومهام المذاكرة للأسبوع الحالي</p>
           </div>
         </div>
 
-        {/* Autosave Badge */}
         {!isReadOnly && (
-          <div className="flex items-center gap-1.5 text-xs font-semibold">
+          <div className="text-[11px] font-semibold">
             {isSaved ? (
-              <span className="text-emerald-400 flex items-center gap-1 animate-fadeIn">
-                <Check className="w-3.5 h-3.5" /> Auto-saved
+              <span className="text-emerald-400 flex items-center gap-1">
+                <Check className="w-3.5 h-3.5" /> تم الحفظ
               </span>
             ) : (
               <span className="text-slate-500 flex items-center gap-1">
-                <Save className="w-3.5 h-3.5" /> Instant Sync
+                <Save className="w-3.5 h-3.5" /> حفظ تلقائي
               </span>
             )}
           </div>
         )}
       </div>
 
-      {/* Text Area */}
       {isReadOnly ? (
-        <div className="w-full min-h-[120px] p-4 rounded-2xl bg-slate-950/60 border border-slate-800 text-slate-200 text-xs sm:text-sm whitespace-pre-line leading-relaxed">
-          {notes ? notes : 'No notes written for this week yet.'}
+        <div className="w-full min-h-[96px] p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 text-slate-300 text-xs sm:text-sm whitespace-pre-line leading-relaxed">
+          {notes || 'لا توجد ملاحظات مسجلة لهذا الأسبوع بعد.'}
         </div>
       ) : (
         <textarea
-          rows={4}
+          rows={3}
           value={notes}
           onChange={handleChange}
-          placeholder="• Example: Finish Chapter 1 Physics exercises on Tuesday&#10;• Solve 30 Chemistry past paper questions..."
-          className="w-full p-4 rounded-2xl bg-slate-950 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500/80 transition-colors leading-relaxed placeholder:text-slate-600 resize-y"
+          placeholder="• اكتب خطة الأسبوع أو الدروس المهمة للمراجعة..."
+          className="w-full p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500/70 transition-colors leading-relaxed placeholder:text-slate-600 resize-y"
         />
       )}
-    </div>
+    </section>
   );
 };

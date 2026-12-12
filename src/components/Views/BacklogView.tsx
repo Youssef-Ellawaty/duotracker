@@ -13,7 +13,6 @@ import {
   Flame,
   Check,
   Zap,
-  TrendingDown,
 } from 'lucide-react';
 import { SubjectBacklogItem, UserBacklogData, UserProfile } from '../../types';
 import { SubjectIcon } from '../SubjectIcon';
@@ -449,26 +448,6 @@ export const BacklogView: React.FC<BacklogViewProps> = ({
             </motion.div>
           );
         })}
-      </div>
-
-      {/* Motivational Bottom Box */}
-      <div className="p-4 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900/90 to-slate-900 border border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-right">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-            <TrendingDown className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-xs sm:text-sm font-bold text-white">
-              «المتراكم يتصفى ساعة بساعة وجلسة بجلسة»
-            </div>
-            <div className="text-[11px] text-slate-400">
-              كلما قللت المتراكمات كلما زاد تركيزك وتفوقك في المذاكرة الأسبوعية
-            </div>
-          </div>
-        </div>
-        <div className="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-3.5 py-1.5 rounded-xl border border-emerald-500/20">
-          مزامنة سحابية مباشرة عبر Firebase ⚡
-        </div>
       </div>
     </div>
   );

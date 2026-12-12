@@ -372,40 +372,48 @@ export async function fetchBacklogFromFirebase(backlogKey: string): Promise<any 
 }
 
 /**
- * Syncs URT tracker tables to Firestore
+ * Syncs Focus Sessions daily progress & live partner presence to Firestore
  */
-export async function syncUrtToFirebase(urtKey: string, urtData: any): Promise<void> {
+export async function syncFocusToFirebase(focusKey: string, focusData: any): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
 
   try {
-    const docRef = doc(db, 'duotracker_urt', urtKey);
+    const docRef = doc(db, 'duotracker_focus', focusKey);
     await setDoc(docRef, {
-      id: urtKey,
-      urt_data: urtData,
+      id: focusKey,
+      focus_data: focusData,
       updated_at: new Date().toISOString(),
     }, { merge: true });
   } catch (err) {
-    console.error(`Firebase sync URT (${urtKey}) failed:`, err);
+    console.error(`Firebase sync focus (${focusKey}) failed:`, JSON.stringify({
+      error: err instanceof Error ? err.message : String(err),
+      operationType: 'write',
+      path: `duotracker_focus/${focusKey}`,
+    }));
   }
 }
 
 /**
- * Fetches URT tracker tables from Firestore
+ * Fetches Focus Sessions data from Firestore
  */
-export async function fetchUrtFromFirebase(urtKey: string): Promise<any | null> {
+export async function fetchFocusFromFirebase(focusKey: string): Promise<any | null> {
   const db = getFirebaseDb();
   if (!db) return null;
 
   try {
-    const docRef = doc(db, 'duotracker_urt', urtKey);
+    const docRef = doc(db, 'duotracker_focus', focusKey);
     const snap = await getDoc(docRef);
     if (!snap.exists()) return null;
 
     const data = snap.data();
-    return data?.urt_data || null;
+    return data?.focus_data || null;
   } catch (err) {
-    console.warn(`Firebase fetch URT (${urtKey}) failed:`, err);
+    console.warn(`Firebase fetch focus (${focusKey}) failed:`, JSON.stringify({
+      error: err instanceof Error ? err.message : String(err),
+      operationType: 'get',
+      path: `duotracker_focus/${focusKey}`,
+    }));
     return null;
   }
 }
@@ -414,7 +422,7 @@ export async function fetchUrtFromFirebase(urtKey: string): Promise<any | null> 
  * Real-time Document Listener via Firestore onSnapshot
  */
 export function subscribeToFirebaseDoc(
-  collectionName: 'duotracker_weeks' | 'duotracker_history' | 'duotracker_profiles' | 'duotracker_backlog' | 'duotracker_urt',
+  collectionName: 'duotracker_weeks' | 'duotracker_history' | 'duotracker_profiles' | 'duotracker_backlog' | 'duotracker_focus',
   docId: string,
   onData: (data: any) => void
 ): Unsubscribe {
