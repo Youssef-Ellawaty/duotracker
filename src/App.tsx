@@ -3,7 +3,6 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Navbar } from './components/Navbar';
 import { ChampionBanner } from './components/ChampionBanner';
 import { MyWeekView } from './components/Views/MyWeekView';
@@ -12,7 +11,6 @@ import { HistoryView } from './components/Views/HistoryView';
 import { HallOfFameView } from './components/Views/HallOfFameView';
 import { BacklogView } from './components/Views/BacklogView';
 import { FocusSessionsView } from './components/Views/FocusSessionsView';
-import { FocusPiPContent } from './components/Focus/FocusPiPContent';
 import { DraggableMiniTimer } from './components/Focus/DraggableMiniTimer';
 import { LoginModal } from './components/LoginModal';
 import { WeeklyGoalSetupModal } from './components/WeeklyGoalSetupModal';
@@ -163,7 +161,7 @@ export default function App() {
     onPresenceChange: handleFocusPresenceChange,
   });
 
-  const documentPiP = useDocumentPiP();
+  const documentPiP = useDocumentPiP(focusTimer);
 
   // Re-normalize Focus daily totals & streaks automatically on midnight calendar rollover
   useEffect(() => {
@@ -872,13 +870,6 @@ export default function App() {
         isOpen={isFirebaseModalOpen}
         onClose={() => setIsFirebaseModalOpen(false)}
       />
-
-      {/* True Always-on-Top Document Picture-in-Picture Portal */}
-      {documentPiP.pipContainer &&
-        createPortal(
-          <FocusPiPContent timer={focusTimer} onClose={documentPiP.closeMiniTimer} />,
-          documentPiP.pipContainer
-        )}
 
       {/* Graceful Fallback: In-App Draggable Floating Mini Timer */}
       {documentPiP.isFallbackOpen && (
