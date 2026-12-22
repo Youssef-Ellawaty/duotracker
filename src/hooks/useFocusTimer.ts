@@ -13,6 +13,10 @@ import {
   getLocalDateKey,
   playCompletionChime,
 } from '../utils/focusHelpers';
+import {
+  calibrateServerClockOffset,
+  getServerNowMs,
+} from '../utils/firebaseClient';
 
 export interface FocusTimerFeedback {
   id: number;
@@ -197,7 +201,7 @@ export function useFocusTimer({
     };
   }, []);
 
-  const computeNowElapsedMs = useCallback((now: number = Date.now()): number => {
+  const computeNowElapsedMs = useCallback((now: number = getServerNowMs()): number => {
     if (
       (statusRef.current === 'RUNNING' || statusRef.current === 'OVERTIME') &&
       startedAtRef.current !== null
@@ -234,7 +238,7 @@ export function useFocusTimer({
       sessionDateRef.current = snap.sessionDate || getLocalDateKey();
 
       let nextStatus = snap.status;
-      const now = Date.now();
+      const now = getServerNowMs();
       const computedElapsed =
         (nextStatus === 'RUNNING' || nextStatus === 'OVERTIME') && snap.startedAt !== null
           ? Math.max(0, accumulatedMsRef.current + (now - snap.startedAt))
@@ -329,7 +333,7 @@ export function useFocusTimer({
           Boolean(localSaved) &&
           localSaved!.status !== 'IDLE' &&
           localUpdatedAt > remoteTimer.updatedAt &&
-          Date.now() - localUpdatedAt < 60_000;
+          getServerNowMs() - localUpdatedAt < 60_000;
 
         if (isRecentOfflineLocal && localSaved) {
           // Device started offline seconds ago before connecting; push it cleanly
@@ -388,7 +392,7 @@ export function useFocusTimer({
       if (remoteFocusData.isFocusing && remoteFocusData.sessionStartTime) {
         const targetMs =
           Math.max(1, remoteFocusData.sessionTargetMinutes || DEFAULT_SESSION_MINUTES) * 60_000;
-        const now = Date.now();
+        const now = getServerNowMs();
         const elapsed = Math.max(0, now - remoteFocusData.sessionStartTime);
         applyTimerSnapshot(
           {
@@ -419,7 +423,7 @@ export function useFocusTimer({
     }
   }, [userId, remoteFocusData, applyTimerSnapshot, showFeedback]);
 
-  // High-precision timestamp tick loop (immune to background tab throttling)
+  // High-precision server-calibrated timestamp tick loop (immune to clock skew & tab throttling)
   useEffect(() => {
     const tick = () => {
       // Check daily rollover (5:00 AM cutoff)
@@ -430,7 +434,7 @@ export function useFocusTimer({
         return;
       }
 
-      const now = Date.now();
+      const now = getServerNowMs();
       const currentElapsed = computeNowElapsedMs(now);
       setElapsedMs(currentElapsed);
 
@@ -460,10 +464,11 @@ export function useFocusTimer({
     const intervalId = window.setInterval(tick, 250);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        tick();
+        calibrateServerClockOffset().then(() => tick());
       }
     };
 
+    calibrateServerClockOffset().then(() => tick());
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', tick);
 
@@ -476,7 +481,7 @@ export function useFocusTimer({
 
   const setTargetMinutes = useCallback(
     (minutes: number) => {
-      const now = Date.now();
+      const now = getServerNowMs();
       const clamped = Math.min(240, Math.max(1, Math.round(minutes)));
       setTargetMinutesState(clamped);
       targetDurationMsRef.current = clamped * 60_000;
@@ -505,7 +510,7 @@ export function useFocusTimer({
   );
 
   const start = useCallback(() => {
-    const now = Date.now();
+    const now = getServerNowMs();
     sessionIdRef.current = createSessionId();
     statusRef.current = 'RUNNING';
     startedAtRef.current = now;
@@ -524,7 +529,7 @@ export function useFocusTimer({
   }, [clearFeedback, persistLocalCache, buildRemoteStatePayload]);
 
   const togglePauseResume = useCallback(() => {
-    const now = Date.now();
+    const now = getServerNowMs();
 
     if (statusRef.current === 'IDLE') {
       start();
@@ -568,7 +573,7 @@ export function useFocusTimer({
   }, [computeNowElapsedMs, persistLocalCache, buildRemoteStatePayload, start]);
 
   const resetInternal = useCallback(
-    (now: number = Date.now()) => {
+    (now: number = getServerNowMs()) => {
       sessionIdRef.current = null;
       statusRef.current = 'IDLE';
       startedAtRef.current = null;
@@ -596,7 +601,7 @@ export function useFocusTimer({
   const saveAndReset = useCallback(async () => {
     if (statusRef.current === 'IDLE') return;
 
-    const now = Date.now();
+    const now = getServerNowMs();
     const exactElapsed = computeNowElapsedMs(now);
     const elapsedMins = Math.floor(exactElapsed / 60_000);
 
@@ -637,7 +642,7 @@ export function useFocusTimer({
   const completeSession = useCallback(async () => {
     if (statusRef.current === 'IDLE') return;
 
-    const now = Date.now();
+    const now = getServerNowMs();
     const exactElapsed = computeNowElapsedMs(now);
     const elapsedMins = Math.floor(exactElapsed / 60_000);
 
@@ -683,7 +688,7 @@ export function useFocusTimer({
    * Explicit Discard for < 1 minute sessions when user intentionally wants to cancel.
    */
   const discardSession = useCallback(() => {
-    const now = Date.now();
+    const now = getServerNowMs();
     resetInternal(now);
     onSyncTimerStateRef.current(buildRemoteStatePayload(now));
     showFeedback('info', 'Timer reset.');

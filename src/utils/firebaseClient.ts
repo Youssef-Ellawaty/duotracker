@@ -9,9 +9,11 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   onSnapshot,
   runTransaction,
+  serverTimestamp,
   Firestore,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -536,4 +538,65 @@ export async function testFirebaseConnection(): Promise<{ success: boolean; mess
       message: `❌ خطأ أثناء الاتصال بـ Firebase: ${err?.message || 'تعذر الوصول لقاعدة البيانات'}`,
     };
   }
+}
+
+// ----------------------------------------------------
+// Authoritative Server Clock Offset Calibration
+// Eliminates clock skew between phone, laptop, and partner devices
+// ----------------------------------------------------
+
+let serverClockOffsetMs = 0;
+let lastClockCalibrationLocalMs = 0;
+let inflightCalibration: Promise<number> | null = null;
+
+/**
+ * Returns authoritative UTC epoch milliseconds adjusted by the measured offset
+ * between this device's local clock and Google Cloud Firestore's server clock.
+ */
+export function getServerNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+/**
+ * Measures (serverTimestamp - localDateNow) via a single server round-trip
+ * so running timers count identically across devices even if their system clocks differ.
+ */
+export async function calibrateServerClockOffset(force: boolean = false): Promise<number> {
+  const nowLocal = Date.now();
+  if (!force && lastClockCalibrationLocalMs > 0 && nowLocal - lastClockCalibrationLocalMs < 120_000) {
+    return serverClockOffsetMs;
+  }
+
+  if (inflightCalibration) {
+    return inflightCalibration;
+  }
+
+  const db = getFirebaseDb();
+  if (!db) return serverClockOffsetMs;
+
+  inflightCalibration = (async () => {
+    try {
+      const clockDocRef = doc(db, 'duotracker_system', 'clock_sync');
+      const t0 = Date.now();
+      await setDoc(clockDocRef, { ts: serverTimestamp() }, { merge: true });
+      const snap = await getDocFromServer(clockDocRef);
+      const t1 = Date.now();
+
+      const ts = snap.data()?.ts;
+      if (ts && typeof ts.toMillis === 'function' && !snap.metadata.fromCache) {
+        const serverMs = ts.toMillis();
+        const rtt = Math.max(0, t1 - t0);
+        const estimatedLocalAtServerWrite = t0 + rtt / 2;
+        serverClockOffsetMs = Math.round(serverMs - estimatedLocalAtServerWrite);
+        lastClockCalibrationLocalMs = t1;
+      }
+    } catch {
+      // Keep prior offset gracefully if offline
+    } finally {
+      inflightCalibration = null;
+    }
+    return serverClockOffsetMs;
+  })();
+
+  return inflightCalibration;
 }

@@ -28,6 +28,7 @@ import {
   formatMinutesHuman,
   getYesterdayFocusMinutes,
 } from '../../utils/focusHelpers';
+import { getServerNowMs } from '../../utils/firebaseClient';
 import { ProgressRing } from '../Focus/ProgressRing';
 
 interface FocusSessionsViewProps {
@@ -54,11 +55,11 @@ export const FocusSessionsView: React.FC<FocusSessionsViewProps> = ({
   const [goalDraftMinutes, setGoalDraftMinutes] = useState<string>(String(myFocus.dailyGoalMinutes));
 
   // Lightweight 10s tick solely for rendering live elapsed minutes of partner's active session
-  const [partnerNowMs, setPartnerNowMs] = useState<number>(() => Date.now());
+  const [partnerNowMs, setPartnerNowMs] = useState<number>(() => getServerNowMs());
   useEffect(() => {
     if (!partnerFocus.isFocusing) return;
-    setPartnerNowMs(Date.now());
-    const id = window.setInterval(() => setPartnerNowMs(Date.now()), 10_000);
+    setPartnerNowMs(getServerNowMs());
+    const id = window.setInterval(() => setPartnerNowMs(getServerNowMs()), 10_000);
     return () => window.clearInterval(id);
   }, [partnerFocus.isFocusing, partnerFocus.sessionStartTime]);
 

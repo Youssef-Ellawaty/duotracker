@@ -16,6 +16,7 @@ import {
   syncBacklogToFirebase,
   syncFocusToFirebase,
   mutateFocusInFirebaseTransaction,
+  getServerNowMs,
   fetchPastWeeksFromFirebase,
   fetchWeekFromFirebase,
   fetchProfileFromFirebase,
@@ -356,7 +357,7 @@ export async function syncRemoteTimerState(
 
     // For partner live presence elapsed badge, compute effective uninterrupted start time
     const effectivePresenceStart = isRunning
-      ? (timerState.startedAt ?? Date.now()) - timerState.accumulatedMs
+      ? (timerState.startedAt ?? getServerNowMs()) - timerState.accumulatedMs
       : null;
 
     const nextFocusData: UserFocusData = {
@@ -406,7 +407,7 @@ export async function saveFocusProgressAtomic(
       base,
       addedMinutes,
       incrementCompletedSessions,
-      new Date(),
+      new Date(getServerNowMs()),
       sessionMeta
     );
 

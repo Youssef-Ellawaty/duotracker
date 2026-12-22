@@ -67,6 +67,8 @@ import {
   getFirebaseConfig,
   fetchScheduleFromFirebase,
   subscribeToFirebaseDoc,
+  calibrateServerClockOffset,
+  getServerNowMs,
 } from './utils/firebaseClient';
 
 const safeSchedule = (s: any): WeekScheduleConfig =>
@@ -118,7 +120,7 @@ export default function App() {
         base,
         addedMinutes,
         incrementCompletedSessions,
-        new Date(),
+        new Date(getServerNowMs()),
         sessionMeta
       );
       myFocusRef.current = optimistic;
@@ -162,7 +164,7 @@ export default function App() {
       (timerState.status === 'PAUSED' && timerState.accumulatedMs >= timerState.targetDurationMs);
     const targetMinutes = Math.max(1, Math.round(timerState.targetDurationMs / 60_000));
     const effectivePresenceStart = isRunning
-      ? (timerState.startedAt ?? Date.now()) - timerState.accumulatedMs
+      ? (timerState.startedAt ?? getServerNowMs()) - timerState.accumulatedMs
       : null;
 
     const optimistic: UserFocusData = {
@@ -214,10 +216,13 @@ export default function App() {
     setPartnerFocusData((prev) => (prev ? normalizeFocusDataForToday(prev) : prev));
   }, [focusTimer.todayDateKey]);
 
-  // التحقق من إعداد Firebase عند فتح التطبيق
+  // التحقق من إعداد Firebase عند فتح التطبيق ومعايرة فرق التوقيت مع السيرفر
   useEffect(() => {
     const cfg = getFirebaseConfig();
     setFirebaseReady(cfg.isConnected);
+    if (cfg.isConnected) {
+      calibrateServerClockOffset();
+    }
   }, []);
 
   async function loadAllRemoteData(profile: UserProfile) {
@@ -226,6 +231,7 @@ export default function App() {
       const partnerTrack = getTrackForName(profile.partnerName, profile.partnerTrack);
 
       const [
+        ,
         schedule,
         myWeek,
         partnerWeek,
@@ -235,6 +241,7 @@ export default function App() {
         myFocus,
         partnerFocus,
       ] = await Promise.all([
+        calibrateServerClockOffset(true),
         fetchScheduleFromFirebase(),
         fetchRemoteWeek(weekKeyFor(profile.name)),
         fetchRemoteWeek(weekKeyFor(profile.partnerName)),
