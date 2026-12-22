@@ -1,8 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
-import { FocusTimerPersistedState, FocusTimerStatus } from '../types';
+import {
+  FocusTimerPersistedState,
+  FocusTimerStatus,
+  RemoteActiveTimerState,
+  UserFocusData,
+} from '../types';
 import {
   DEFAULT_SESSION_MINUTES,
+  FocusSessionSettleMeta,
   formatTimerClock,
   getLocalDateKey,
   playCompletionChime,
@@ -16,13 +22,13 @@ export interface FocusTimerFeedback {
 
 interface UseFocusTimerOptions {
   userId: string | null;
-  onSaveProgress: (addedMinutes: number, incrementCompletedSessions: boolean) => Promise<void> | void;
-  onPresenceChange: (
-    isFocusing: boolean,
-    sessionStartTime: number | null,
-    targetMinutes: number | null,
-    isOvertime?: boolean
-  ) => Promise<void> | void;
+  remoteFocusData: UserFocusData | null;
+  onSaveProgress: (
+    addedMinutes: number,
+    incrementCompletedSessions: boolean,
+    sessionMeta: FocusSessionSettleMeta
+  ) => Promise<{ focusData: UserFocusData | null; alreadySettled?: boolean } | void>;
+  onSyncTimerState: (timerState: RemoteActiveTimerState) => Promise<void> | void;
 }
 
 export interface UseFocusTimerReturn {
@@ -82,10 +88,19 @@ function clearPersistedState(userId: string): void {
   }
 }
 
+function createDeviceId(): string {
+  return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createSessionId(): string {
+  return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function useFocusTimer({
   userId,
+  remoteFocusData,
   onSaveProgress,
-  onPresenceChange,
+  onSyncTimerState,
 }: UseFocusTimerOptions): UseFocusTimerReturn {
   const [targetMinutes, setTargetMinutesState] = useState<number>(DEFAULT_SESSION_MINUTES);
   const [status, setStatus] = useState<FocusTimerStatus>('IDLE');
@@ -93,7 +108,11 @@ export function useFocusTimer({
   const [todayDateKey, setTodayDateKey] = useState<string>(() => getLocalDateKey());
   const [feedback, setFeedback] = useState<FocusTimerFeedback | null>(null);
 
+  // Unique per browser tab/instance so echoes from own writes are ignored without suppressing other devices
+  const deviceIdRef = useRef<string>(createDeviceId());
+
   // Authoritative timestamp refs for drift-free background timing
+  const sessionIdRef = useRef<string | null>(null);
   const statusRef = useRef<FocusTimerStatus>('IDLE');
   const targetDurationMsRef = useRef<number>(DEFAULT_SESSION_MINUTES * 60_000);
   const startedAtRef = useRef<number | null>(null);
@@ -103,15 +122,24 @@ export function useFocusTimer({
   const sessionDateRef = useRef<string>(getLocalDateKey());
   const feedbackTimerRef = useRef<number | null>(null);
 
+  // Multi-device conflict resolution & echo-suppression refs
+  const lastLocalActionAtRef = useRef<number>(0);
+  const lastAppliedRemoteRevRef = useRef<number>(0);
+  const lastAppliedRemoteAtRef = useRef<number>(0);
+  const hasSyncedRemoteRef = useRef<boolean>(false);
+  const prehydratedUserRef = useRef<string | null>(null);
+  const remoteFocusDataRef = useRef<UserFocusData | null>(remoteFocusData);
+  remoteFocusDataRef.current = remoteFocusData;
+
   // Keep latest callbacks without resetting intervals
   const onSaveProgressRef = useRef(onSaveProgress);
-  const onPresenceChangeRef = useRef(onPresenceChange);
+  const onSyncTimerStateRef = useRef(onSyncTimerState);
   useEffect(() => {
     onSaveProgressRef.current = onSaveProgress;
   }, [onSaveProgress]);
   useEffect(() => {
-    onPresenceChangeRef.current = onPresenceChange;
-  }, [onPresenceChange]);
+    onSyncTimerStateRef.current = onSyncTimerState;
+  }, [onSyncTimerState]);
 
   const showFeedback = useCallback((type: FocusTimerFeedback['type'], message: string) => {
     if (feedbackTimerRef.current) {
@@ -130,8 +158,8 @@ export function useFocusTimer({
     setFeedback(null);
   }, []);
 
-  const persistCurrent = useCallback(
-    (overrideUserId?: string | null) => {
+  const persistLocalCache = useCallback(
+    (updatedAt: number, overrideUserId?: string | null) => {
       const uid = overrideUserId ?? userId;
       if (!uid) return;
       if (statusRef.current === 'IDLE') {
@@ -140,6 +168,7 @@ export function useFocusTimer({
       }
       writePersistedState({
         userId: uid,
+        sessionId: sessionIdRef.current,
         status: statusRef.current,
         targetDurationMs: targetDurationMsRef.current,
         startedAt: startedAtRef.current,
@@ -147,10 +176,26 @@ export function useFocusTimer({
         overtimeNotified: overtimeNotifiedRef.current,
         sessionStartTime: sessionStartTimeRef.current,
         sessionDate: sessionDateRef.current,
+        updatedAt,
       });
     },
     [userId]
   );
+
+  const buildRemoteStatePayload = useCallback((updatedAt: number): RemoteActiveTimerState => {
+    return {
+      sessionId: sessionIdRef.current,
+      status: statusRef.current,
+      targetDurationMs: targetDurationMsRef.current,
+      startedAt: startedAtRef.current,
+      accumulatedMs: accumulatedMsRef.current,
+      overtimeNotified: overtimeNotifiedRef.current,
+      sessionStartTime: sessionStartTimeRef.current,
+      sessionDate: sessionDateRef.current,
+      updatedAt,
+      deviceId: deviceIdRef.current,
+    };
+  }, []);
 
   const computeNowElapsedMs = useCallback((now: number = Date.now()): number => {
     if (
@@ -162,71 +207,222 @@ export function useFocusTimer({
     return Math.max(0, accumulatedMsRef.current);
   }, []);
 
-  // Recover active session from localStorage on mount / user switch
+  const applyTimerSnapshot = useCallback(
+    (
+      snap: {
+        sessionId: string | null;
+        status: FocusTimerStatus;
+        targetDurationMs: number;
+        startedAt: number | null;
+        accumulatedMs: number;
+        overtimeNotified: boolean;
+        sessionStartTime: number | null;
+        sessionDate: string;
+        updatedAt: number;
+      },
+      uid: string
+    ) => {
+      const mins = Math.max(1, Math.round(snap.targetDurationMs / 60_000));
+      targetDurationMsRef.current = mins * 60_000;
+      setTargetMinutesState(mins);
+
+      sessionIdRef.current = snap.sessionId;
+      accumulatedMsRef.current = Math.max(0, snap.accumulatedMs || 0);
+      startedAtRef.current = snap.startedAt;
+      overtimeNotifiedRef.current = Boolean(snap.overtimeNotified);
+      sessionStartTimeRef.current = snap.sessionStartTime;
+      sessionDateRef.current = snap.sessionDate || getLocalDateKey();
+
+      let nextStatus = snap.status;
+      const now = Date.now();
+      const computedElapsed =
+        (nextStatus === 'RUNNING' || nextStatus === 'OVERTIME') && snap.startedAt !== null
+          ? Math.max(0, accumulatedMsRef.current + (now - snap.startedAt))
+          : accumulatedMsRef.current;
+
+      if (nextStatus === 'RUNNING' && computedElapsed >= targetDurationMsRef.current) {
+        nextStatus = 'OVERTIME';
+        overtimeNotifiedRef.current = true;
+      }
+
+      statusRef.current = nextStatus;
+      setStatus(nextStatus);
+      setElapsedMs(nextStatus === 'IDLE' ? 0 : computedElapsed);
+      persistLocalCache(snap.updatedAt, uid);
+    },
+    [persistLocalCache]
+  );
+
+  // Reset local refs cleanly when switching/logging out users; optionally pre-hydrate before server response
   useEffect(() => {
+    hasSyncedRemoteRef.current = false;
+    lastAppliedRemoteRevRef.current = 0;
+    lastAppliedRemoteAtRef.current = 0;
+    lastLocalActionAtRef.current = 0;
+
     if (!userId) {
+      prehydratedUserRef.current = null;
+      sessionIdRef.current = null;
       statusRef.current = 'IDLE';
       startedAtRef.current = null;
       accumulatedMsRef.current = 0;
       overtimeNotifiedRef.current = false;
       sessionStartTimeRef.current = null;
+      targetDurationMsRef.current = DEFAULT_SESSION_MINUTES * 60_000;
+      setTargetMinutesState(DEFAULT_SESSION_MINUTES);
       setStatus('IDLE');
       setElapsedMs(0);
       return;
     }
 
-    const saved = readPersistedState(userId);
-    if (!saved) {
-      statusRef.current = 'IDLE';
-      startedAtRef.current = null;
-      accumulatedMsRef.current = 0;
-      overtimeNotifiedRef.current = false;
-      sessionStartTimeRef.current = null;
-      setStatus('IDLE');
-      setElapsedMs(0);
+    if (prehydratedUserRef.current !== userId && !remoteFocusDataRef.current) {
+      prehydratedUserRef.current = userId;
+      const saved = readPersistedState(userId);
+      if (saved && saved.status !== 'IDLE') {
+        applyTimerSnapshot(
+          {
+            sessionId: saved.sessionId ?? null,
+            status: saved.status,
+            targetDurationMs: saved.targetDurationMs,
+            startedAt: saved.startedAt,
+            accumulatedMs: saved.accumulatedMs,
+            overtimeNotified: saved.overtimeNotified,
+            sessionStartTime: saved.sessionStartTime,
+            sessionDate: saved.sessionDate,
+            updatedAt: saved.updatedAt || 0,
+          },
+          userId
+        );
+      }
+    }
+  }, [userId, applyTimerSnapshot]);
+
+  // Synchronize live timer state from Firestore (both initial fetch and real-time onSnapshot across phone/laptop)
+  useEffect(() => {
+    if (!userId || !remoteFocusData) return;
+
+    const remoteTimer = remoteFocusData.activeTimer;
+
+    if (remoteTimer) {
+      // Ignore our own write echoing back over onSnapshot
+      if (
+        remoteTimer.deviceId === deviceIdRef.current &&
+        remoteTimer.updatedAt <= lastLocalActionAtRef.current
+      ) {
+        lastAppliedRemoteRevRef.current = Math.max(
+          lastAppliedRemoteRevRef.current,
+          remoteTimer.revision ?? 0
+        );
+        lastAppliedRemoteAtRef.current = Math.max(
+          lastAppliedRemoteAtRef.current,
+          remoteTimer.updatedAt
+        );
+        hasSyncedRemoteRef.current = true;
+        return;
+      }
+
+      if (!hasSyncedRemoteRef.current) {
+        hasSyncedRemoteRef.current = true;
+        const localSaved = readPersistedState(userId);
+        const localUpdatedAt = localSaved?.updatedAt || 0;
+        const isRecentOfflineLocal =
+          Boolean(localSaved) &&
+          localSaved!.status !== 'IDLE' &&
+          localUpdatedAt > remoteTimer.updatedAt &&
+          Date.now() - localUpdatedAt < 60_000;
+
+        if (isRecentOfflineLocal && localSaved) {
+          // Device started offline seconds ago before connecting; push it cleanly
+          const payload: RemoteActiveTimerState = {
+            sessionId: localSaved.sessionId ?? createSessionId(),
+            status: localSaved.status,
+            targetDurationMs: localSaved.targetDurationMs,
+            startedAt: localSaved.startedAt,
+            accumulatedMs: localSaved.accumulatedMs,
+            overtimeNotified: localSaved.overtimeNotified,
+            sessionStartTime: localSaved.sessionStartTime,
+            sessionDate: localSaved.sessionDate || getLocalDateKey(),
+            updatedAt: localUpdatedAt,
+            deviceId: deviceIdRef.current,
+          };
+          lastLocalActionAtRef.current = localUpdatedAt;
+          applyTimerSnapshot(payload, userId);
+          onSyncTimerStateRef.current(payload);
+          return;
+        }
+
+        lastAppliedRemoteRevRef.current = remoteTimer.revision ?? 0;
+        lastAppliedRemoteAtRef.current = remoteTimer.updatedAt;
+        applyTimerSnapshot(remoteTimer, userId);
+        return;
+      }
+
+      // Live update from another device (or newer server state)
+      const remoteRev = remoteTimer.revision ?? 0;
+      const isNewerRevision =
+        remoteRev > 0
+          ? remoteRev > lastAppliedRemoteRevRef.current
+          : remoteTimer.updatedAt > lastAppliedRemoteAtRef.current;
+
+      if (isNewerRevision) {
+        const wasActiveHere = statusRef.current !== 'IDLE';
+        const isNowIdleRemotely = remoteTimer.status === 'IDLE';
+
+        lastAppliedRemoteRevRef.current = Math.max(lastAppliedRemoteRevRef.current, remoteRev);
+        lastAppliedRemoteAtRef.current = Math.max(
+          lastAppliedRemoteAtRef.current,
+          remoteTimer.updatedAt
+        );
+        applyTimerSnapshot(remoteTimer, userId);
+
+        if (wasActiveHere && isNowIdleRemotely) {
+          showFeedback('info', 'تمت مزامنة المؤقت مع جهازك الآخر.');
+        }
+      }
       return;
     }
 
-    const mins = Math.max(1, Math.round(saved.targetDurationMs / 60_000));
-    targetDurationMsRef.current = saved.targetDurationMs;
-    setTargetMinutesState(mins);
-    accumulatedMsRef.current = saved.accumulatedMs;
-    startedAtRef.current = saved.startedAt;
-    overtimeNotifiedRef.current = saved.overtimeNotified;
-    sessionStartTimeRef.current = saved.sessionStartTime;
-    sessionDateRef.current = saved.sessionDate || getLocalDateKey();
-
-    let restoredStatus = saved.status;
-    const now = Date.now();
-    const computedElapsed =
-      (restoredStatus === 'RUNNING' || restoredStatus === 'OVERTIME') && saved.startedAt !== null
-        ? Math.max(0, saved.accumulatedMs + (now - saved.startedAt))
-        : Math.max(0, saved.accumulatedMs);
-
-    if (restoredStatus === 'RUNNING' && computedElapsed >= saved.targetDurationMs) {
-      restoredStatus = 'OVERTIME';
-      overtimeNotifiedRef.current = true;
+    // Legacy document without activeTimer field yet
+    if (!hasSyncedRemoteRef.current) {
+      hasSyncedRemoteRef.current = true;
+      if (remoteFocusData.isFocusing && remoteFocusData.sessionStartTime) {
+        const targetMs =
+          Math.max(1, remoteFocusData.sessionTargetMinutes || DEFAULT_SESSION_MINUTES) * 60_000;
+        const now = Date.now();
+        const elapsed = Math.max(0, now - remoteFocusData.sessionStartTime);
+        applyTimerSnapshot(
+          {
+            sessionId: createSessionId(),
+            status: elapsed >= targetMs ? 'OVERTIME' : 'RUNNING',
+            targetDurationMs: targetMs,
+            startedAt: remoteFocusData.sessionStartTime,
+            accumulatedMs: 0,
+            overtimeNotified: elapsed >= targetMs,
+            sessionStartTime: remoteFocusData.sessionStartTime,
+            sessionDate: getLocalDateKey(),
+            updatedAt: now,
+          },
+          userId
+        );
+      } else {
+        // Ensure stale pre-sync localStorage never hijacks server state
+        sessionIdRef.current = null;
+        statusRef.current = 'IDLE';
+        startedAtRef.current = null;
+        accumulatedMsRef.current = 0;
+        overtimeNotifiedRef.current = false;
+        sessionStartTimeRef.current = null;
+        setStatus('IDLE');
+        setElapsedMs(0);
+        clearPersistedState(userId);
+      }
     }
-
-    statusRef.current = restoredStatus;
-    setStatus(restoredStatus);
-    setElapsedMs(computedElapsed);
-
-    // Re-sync live partner presence after page refresh
-    if (restoredStatus === 'RUNNING' || restoredStatus === 'OVERTIME') {
-      onPresenceChangeRef.current(
-        true,
-        saved.sessionStartTime || now,
-        mins,
-        restoredStatus === 'OVERTIME'
-      );
-    }
-  }, [userId]);
+  }, [userId, remoteFocusData, applyTimerSnapshot, showFeedback]);
 
   // High-precision timestamp tick loop (immune to background tab throttling)
   useEffect(() => {
     const tick = () => {
-      // Check midnight calendar rollover
+      // Check daily rollover (5:00 AM cutoff)
       const currentKey = getLocalDateKey();
       setTodayDateKey((prev) => (prev !== currentKey ? currentKey : prev));
 
@@ -249,13 +445,15 @@ export function useFocusTimer({
           showFeedback('info', 'Target reached! Overtime (+MM:SS) is now running until you complete.');
         }
 
-        persistCurrent();
-        onPresenceChangeRef.current(
-          true,
-          sessionStartTimeRef.current || now,
-          Math.round(targetDurationMsRef.current / 60_000),
-          true
-        );
+        lastLocalActionAtRef.current = now;
+        persistLocalCache(now);
+
+        const remoteTimer = remoteFocusDataRef.current?.activeTimer;
+        const alreadyOvertimeOnServer =
+          remoteTimer?.sessionId === sessionIdRef.current && remoteTimer?.status === 'OVERTIME';
+        if (!alreadyOvertimeOnServer) {
+          onSyncTimerStateRef.current(buildRemoteStatePayload(now));
+        }
       }
     };
 
@@ -274,21 +472,21 @@ export function useFocusTimer({
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', tick);
     };
-  }, [computeNowElapsedMs, persistCurrent, showFeedback]);
+  }, [computeNowElapsedMs, persistLocalCache, buildRemoteStatePayload, showFeedback]);
 
   const setTargetMinutes = useCallback(
     (minutes: number) => {
+      const now = Date.now();
       const clamped = Math.min(240, Math.max(1, Math.round(minutes)));
       setTargetMinutesState(clamped);
       targetDurationMsRef.current = clamped * 60_000;
 
-      // If idle, ensure clean reset display
       if (statusRef.current === 'IDLE') {
         accumulatedMsRef.current = 0;
         setElapsedMs(0);
       } else {
         // Re-evaluate overtime if user adjusted target mid-session
-        const currentElapsed = computeNowElapsedMs();
+        const currentElapsed = computeNowElapsedMs(now);
         if (statusRef.current === 'RUNNING' && currentElapsed >= targetDurationMsRef.current) {
           statusRef.current = 'OVERTIME';
           setStatus('OVERTIME');
@@ -297,14 +495,18 @@ export function useFocusTimer({
           setStatus('RUNNING');
           overtimeNotifiedRef.current = false;
         }
-        persistCurrent();
       }
+
+      lastLocalActionAtRef.current = now;
+      persistLocalCache(now);
+      onSyncTimerStateRef.current(buildRemoteStatePayload(now));
     },
-    [computeNowElapsedMs, persistCurrent]
+    [computeNowElapsedMs, persistLocalCache, buildRemoteStatePayload]
   );
 
   const start = useCallback(() => {
     const now = Date.now();
+    sessionIdRef.current = createSessionId();
     statusRef.current = 'RUNNING';
     startedAtRef.current = now;
     accumulatedMsRef.current = 0;
@@ -315,11 +517,11 @@ export function useFocusTimer({
     setStatus('RUNNING');
     setElapsedMs(0);
     clearFeedback();
-    persistCurrent();
 
-    const mins = Math.round(targetDurationMsRef.current / 60_000);
-    onPresenceChangeRef.current(true, now, mins, false);
-  }, [clearFeedback, persistCurrent]);
+    lastLocalActionAtRef.current = now;
+    persistLocalCache(now);
+    onSyncTimerStateRef.current(buildRemoteStatePayload(now));
+  }, [clearFeedback, persistLocalCache, buildRemoteStatePayload]);
 
   const togglePauseResume = useCallback(() => {
     const now = Date.now();
@@ -330,7 +532,7 @@ export function useFocusTimer({
     }
 
     if (statusRef.current === 'RUNNING' || statusRef.current === 'OVERTIME') {
-      // Pause: freeze exact elapsed ms
+      // Pause: freeze exact elapsed ms across all synced devices
       const exactElapsed = computeNowElapsedMs(now);
       accumulatedMsRef.current = exactElapsed;
       startedAtRef.current = null;
@@ -338,10 +540,10 @@ export function useFocusTimer({
 
       setElapsedMs(exactElapsed);
       setStatus('PAUSED');
-      persistCurrent();
 
-      const mins = Math.round(targetDurationMsRef.current / 60_000);
-      onPresenceChangeRef.current(false, null, mins, exactElapsed >= targetDurationMsRef.current);
+      lastLocalActionAtRef.current = now;
+      persistLocalCache(now);
+      onSyncTimerStateRef.current(buildRemoteStatePayload(now));
       return;
     }
 
@@ -350,48 +552,52 @@ export function useFocusTimer({
       const inOvertime = accumulatedMsRef.current >= targetDurationMsRef.current;
       const nextStatus: FocusTimerStatus = inOvertime ? 'OVERTIME' : 'RUNNING';
 
-      startedAtRef.current = now;
-      if (!sessionStartTimeRef.current) {
-        sessionStartTimeRef.current = now - accumulatedMsRef.current;
+      if (!sessionIdRef.current) {
+        sessionIdRef.current = createSessionId();
       }
+      startedAtRef.current = now;
+      sessionStartTimeRef.current = now - accumulatedMsRef.current;
       statusRef.current = nextStatus;
 
       setStatus(nextStatus);
-      persistCurrent();
 
-      const mins = Math.round(targetDurationMsRef.current / 60_000);
-      // Adjust synthetic presence start time so partner sees accurate live session elapsed time
-      const effectiveStart = now - accumulatedMsRef.current;
-      sessionStartTimeRef.current = effectiveStart;
-      onPresenceChangeRef.current(true, effectiveStart, mins, inOvertime);
+      lastLocalActionAtRef.current = now;
+      persistLocalCache(now);
+      onSyncTimerStateRef.current(buildRemoteStatePayload(now));
     }
-  }, [computeNowElapsedMs, persistCurrent, start]);
+  }, [computeNowElapsedMs, persistLocalCache, buildRemoteStatePayload, start]);
 
-  const resetInternal = useCallback(() => {
-    statusRef.current = 'IDLE';
-    startedAtRef.current = null;
-    accumulatedMsRef.current = 0;
-    overtimeNotifiedRef.current = false;
-    sessionStartTimeRef.current = null;
+  const resetInternal = useCallback(
+    (now: number = Date.now()) => {
+      sessionIdRef.current = null;
+      statusRef.current = 'IDLE';
+      startedAtRef.current = null;
+      accumulatedMsRef.current = 0;
+      overtimeNotifiedRef.current = false;
+      sessionStartTimeRef.current = null;
 
-    setStatus('IDLE');
-    setElapsedMs(0);
+      lastLocalActionAtRef.current = now;
+      setStatus('IDLE');
+      setElapsedMs(0);
 
-    if (userId) {
-      clearPersistedState(userId);
-    }
-  }, [userId]);
+      if (userId) {
+        clearPersistedState(userId);
+      }
+    },
+    [userId]
+  );
 
   /**
    * Save & Reset (Early Stop):
-   * Immediately saves elapsed minutes to today's total WITHOUT incrementing completed sessions,
-   * and resets timer back to full target duration.
-   * Guards against accidental 0-minute clicks.
+   * Atomically saves elapsed minutes to today's total WITHOUT incrementing completed sessions,
+   * resets timer back to full target duration across all connected devices,
+   * and prevents double-credit if triggered nearly simultaneously on two devices.
    */
   const saveAndReset = useCallback(async () => {
     if (statusRef.current === 'IDLE') return;
 
-    const exactElapsed = computeNowElapsedMs();
+    const now = Date.now();
+    const exactElapsed = computeNowElapsedMs(now);
     const elapsedMins = Math.floor(exactElapsed / 60_000);
 
     if (elapsedMins < 1) {
@@ -402,23 +608,37 @@ export function useFocusTimer({
       return;
     }
 
-    resetInternal();
-    await onSaveProgressRef.current(elapsedMins, false);
+    const activeSessionId = sessionIdRef.current;
+    const activeTargetMs = targetDurationMsRef.current;
+
+    resetInternal(now);
+    const result = await onSaveProgressRef.current(elapsedMins, false, {
+      sessionId: activeSessionId,
+      targetDurationMs: activeTargetMs,
+      deviceId: deviceIdRef.current,
+    });
+
+    if (result && 'alreadySettled' in result && result.alreadySettled) {
+      showFeedback('info', 'Session was already saved from another device.');
+      return;
+    }
+
     showFeedback(
       'success',
-      `Saved ${elapsedMins}m to today's total. Timer reset to ${Math.round(targetDurationMsRef.current / 60_000)}:00.`
+      `Saved ${elapsedMins}m to today's total. Timer reset to ${Math.round(activeTargetMs / 60_000)}:00.`
     );
   }, [computeNowElapsedMs, resetInternal, showFeedback]);
 
   /**
    * Complete Session:
-   * Saves total elapsed time (base duration + any overtime), increments daily completed sessions by +1,
-   * triggers celebratory feedback, and resets timer for the next session.
+   * Atomically saves total elapsed time (base + overtime) and increments daily completed sessions by +1,
+   * syncing IDLE reset cleanly to all devices on the same account.
    */
   const completeSession = useCallback(async () => {
     if (statusRef.current === 'IDLE') return;
 
-    const exactElapsed = computeNowElapsedMs();
+    const now = Date.now();
+    const exactElapsed = computeNowElapsedMs(now);
     const elapsedMins = Math.floor(exactElapsed / 60_000);
 
     if (elapsedMins < 1) {
@@ -433,9 +653,20 @@ export function useFocusTimer({
       0,
       Math.floor((exactElapsed - targetDurationMsRef.current) / 60_000)
     );
+    const activeSessionId = sessionIdRef.current;
+    const activeTargetMs = targetDurationMsRef.current;
 
-    resetInternal();
-    await onSaveProgressRef.current(elapsedMins, true);
+    resetInternal(now);
+    const result = await onSaveProgressRef.current(elapsedMins, true, {
+      sessionId: activeSessionId,
+      targetDurationMs: activeTargetMs,
+      deviceId: deviceIdRef.current,
+    });
+
+    if (result && 'alreadySettled' in result && result.alreadySettled) {
+      showFeedback('info', 'Session was already completed from another device.');
+      return;
+    }
 
     confetti({
       particleCount: 70,
@@ -452,10 +683,11 @@ export function useFocusTimer({
    * Explicit Discard for < 1 minute sessions when user intentionally wants to cancel.
    */
   const discardSession = useCallback(() => {
-    resetInternal();
-    onPresenceChangeRef.current(false, null, null, false);
+    const now = Date.now();
+    resetInternal(now);
+    onSyncTimerStateRef.current(buildRemoteStatePayload(now));
     showFeedback('info', 'Timer reset.');
-  }, [resetInternal, showFeedback]);
+  }, [resetInternal, buildRemoteStatePayload, showFeedback]);
 
   const targetDurationMs = targetMinutes * 60_000;
   const isOvertime =

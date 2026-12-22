@@ -147,11 +147,11 @@ export function normalizeFocusDataForToday(
 
   const currentStreak = computeCurrentStreak(days, goal, now);
 
-  // Guard against stale presence if a tab crashed > 8 hours ago
+  // Guard against stale presence if a tab crashed > 12 hours ago
   const isStalePresence =
     data.isFocusing &&
     data.sessionStartTime !== null &&
-    now.getTime() - data.sessionStartTime > 8 * 60 * 60 * 1000;
+    now.getTime() - data.sessionStartTime > 12 * 60 * 60 * 1000;
 
   return {
     ...data,
@@ -163,6 +163,8 @@ export function normalizeFocusDataForToday(
     isFocusing: isStalePresence ? false : Boolean(data.isFocusing),
     isOvertime: isStalePresence ? false : Boolean(data.isOvertime),
     sessionStartTime: isStalePresence ? null : data.sessionStartTime ?? null,
+    activeTimer: isStalePresence ? null : data.activeTimer ?? null,
+    lastSettledSessionId: data.lastSettledSessionId ?? null,
     days,
   };
 }
@@ -176,14 +178,22 @@ export function getYesterdayFocusMinutes(data: UserFocusData | null, now: Date =
   return Math.max(0, data.days[yesterdayKey]?.totalMinutesToday || 0);
 }
 
+export interface FocusSessionSettleMeta {
+  sessionId?: string | null;
+  targetDurationMs?: number;
+  deviceId?: string;
+}
+
 /**
- * Applies added focus minutes and optional full session completion to UserFocusData.
+ * Applies added focus minutes and optional full session completion to UserFocusData,
+ * resetting activeTimer to IDLE so all connected devices stay synchronized.
  */
 export function applyFocusProgress(
   current: UserFocusData,
   addedMinutes: number,
   incrementCompletedSessions: boolean,
-  now: Date = new Date()
+  now: Date = new Date(),
+  sessionMeta?: FocusSessionSettleMeta
 ): UserFocusData {
   const normalized = normalizeFocusDataForToday(current, now);
   const todayKey = getLocalDateKey(now);
@@ -210,6 +220,11 @@ export function applyFocusProgress(
   };
 
   const currentStreak = computeCurrentStreak(updatedDays, normalized.dailyGoalMinutes, now);
+  const nowMs = now.getTime();
+  const resolvedTargetMs =
+    sessionMeta?.targetDurationMs ||
+    normalized.activeTimer?.targetDurationMs ||
+    DEFAULT_SESSION_MINUTES * 60_000;
 
   return {
     ...normalized,
@@ -221,6 +236,20 @@ export function applyFocusProgress(
     isOvertime: false,
     sessionStartTime: null,
     sessionTargetMinutes: null,
+    lastSettledSessionId: sessionMeta?.sessionId ?? normalized.lastSettledSessionId ?? null,
+    activeTimer: {
+      sessionId: null,
+      revision: (normalized.activeTimer?.revision || 0) + 1,
+      status: 'IDLE',
+      targetDurationMs: resolvedTargetMs,
+      startedAt: null,
+      accumulatedMs: 0,
+      overtimeNotified: false,
+      sessionStartTime: null,
+      sessionDate: todayKey,
+      updatedAt: nowMs,
+      deviceId: sessionMeta?.deviceId || normalized.activeTimer?.deviceId || 'server',
+    },
     days: updatedDays,
     lastUpdated: now.toISOString(),
   };

@@ -11,6 +11,7 @@ import {
   getDoc,
   setDoc,
   onSnapshot,
+  runTransaction,
   Firestore,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -391,6 +392,61 @@ export async function syncFocusToFirebase(focusKey: string, focusData: any): Pro
       operationType: 'write',
       path: `duotracker_focus/${focusKey}`,
     }));
+  }
+}
+
+/**
+ * Atomically reads the latest focus_data from Firestore, applies `mutator`,
+ * and writes back inside a transaction so concurrent devices (phone + laptop)
+ * never overwrite each other's daily totals or active timer state.
+ */
+export async function mutateFocusInFirebaseTransaction<T>(
+  focusKey: string,
+  mutator: (existingFocusData: any | null) => { nextFocusData: any; result: T } | null
+): Promise<{ success: boolean; result?: T; error?: string }> {
+  const db = getFirebaseDb();
+  if (!db) return { success: false, error: 'Firebase Firestore not initialized' };
+
+  try {
+    const docRef = doc(db, 'duotracker_focus', focusKey);
+    const txResult = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const existing = snap.exists() ? snap.data()?.focus_data ?? null : null;
+      const outcome = mutator(existing);
+      if (!outcome) {
+        return { skipped: true as const };
+      }
+
+      tx.set(
+        docRef,
+        {
+          id: focusKey,
+          focus_data: outcome.nextFocusData,
+          updated_at: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      return { skipped: false as const, result: outcome.result };
+    });
+
+    if (txResult.skipped) {
+      return { success: true };
+    }
+    return { success: true, result: txResult.result };
+  } catch (err) {
+    console.error(
+      `Firebase focus transaction (${focusKey}) failed:`,
+      JSON.stringify({
+        error: err instanceof Error ? err.message : String(err),
+        operationType: 'write',
+        path: `duotracker_focus/${focusKey}`,
+      })
+    );
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 

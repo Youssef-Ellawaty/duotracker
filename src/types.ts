@@ -79,6 +79,20 @@ export interface FocusDailyRecord {
   completedSessionsCount: number;
 }
 
+export interface RemoteActiveTimerState {
+  sessionId: string | null; // Unique ID per session instance to prevent double-saving across devices
+  revision?: number; // Monotonic transaction revision counter (immune to device clock skew)
+  status: FocusTimerStatus;
+  targetDurationMs: number;
+  startedAt: number | null; // Epoch ms when current active interval began
+  accumulatedMs: number; // ms accumulated prior to current interval
+  overtimeNotified: boolean;
+  sessionStartTime: number | null; // Original session start timestamp
+  sessionDate: string; // YYYY-MM-DD
+  updatedAt: number; // Epoch ms of last timer action
+  deviceId: string; // Browser/tab ID that authored the latest transition
+}
+
 export interface UserFocusData {
   userId: string;
   userName: string;
@@ -91,6 +105,8 @@ export interface UserFocusData {
   isOvertime?: boolean;
   sessionStartTime: number | null; // Unix ms timestamp for live partner presence
   sessionTargetMinutes?: number | null;
+  activeTimer?: RemoteActiveTimerState | null; // Real-time multi-device synced timer state
+  lastSettledSessionId?: string | null; // Prevents duplicate credit when completing/resetting from multiple devices
   days: Record<string, FocusDailyRecord>; // Historical daily records keyed by YYYY-MM-DD
   lastUpdated: string;
 }
@@ -99,6 +115,7 @@ export type FocusTimerStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'OVERTIME';
 
 export interface FocusTimerPersistedState {
   userId: string;
+  sessionId?: string | null;
   status: FocusTimerStatus;
   targetDurationMs: number;
   startedAt: number | null; // Date.now() when current active interval began
@@ -106,6 +123,7 @@ export interface FocusTimerPersistedState {
   overtimeNotified: boolean;
   sessionStartTime: number | null; // Original session start timestamp
   sessionDate: string; // YYYY-MM-DD when session started
+  updatedAt?: number;
 }
 
 export interface SubjectBacklogItem {

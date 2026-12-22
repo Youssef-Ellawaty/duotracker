@@ -1,8 +1,11 @@
-import { PastWeekRecord, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from '../types';
+import { PastWeekRecord, RemoteActiveTimerState, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from '../types';
 import { getSubjectsForTrack } from '../data/tracks';
 import { calculateWeeklyScore } from './scoreCalculator';
 import {
   DEFAULT_DAILY_GOAL_MINUTES,
+  FocusSessionSettleMeta,
+  applyDailyGoalChange,
+  applyFocusProgress,
   getLocalDateKey,
   normalizeFocusDataForToday,
 } from './focusHelpers';
@@ -12,6 +15,7 @@ import {
   syncWeekToFirebase,
   syncBacklogToFirebase,
   syncFocusToFirebase,
+  mutateFocusInFirebaseTransaction,
   fetchPastWeeksFromFirebase,
   fetchWeekFromFirebase,
   fetchProfileFromFirebase,
@@ -310,4 +314,126 @@ export async function persistFocus(name: string, data: UserFocusData): Promise<U
   return updated;
 }
 
+/**
+ * Syncs only the active timer state & partner presence inside a Firestore transaction,
+ * preserving authoritative server daily totals and rejecting older stale transitions.
+ */
+export async function syncRemoteTimerState(
+  name: string,
+  timerState: RemoteActiveTimerState
+): Promise<UserFocusData | null> {
+  const key = focusKeyFor(name);
+  const res = await mutateFocusInFirebaseTransaction<UserFocusData>(key, (existing) => {
+    const base = normalizeFocusDataForToday(
+      (existing as UserFocusData | null) || createInitialFocusData(name)
+    );
 
+    // Never resurrect a session that was already saved/completed on another device
+    if (
+      timerState.sessionId &&
+      base.lastSettledSessionId === timerState.sessionId &&
+      timerState.status !== 'IDLE'
+    ) {
+      return null;
+    }
+
+    // Prevent stale automatic Overtime ping from overwriting a different active session or IDLE state
+    if (
+      timerState.status === 'OVERTIME' &&
+      base.activeTimer &&
+      base.activeTimer.status === 'IDLE' &&
+      base.activeTimer.updatedAt > timerState.updatedAt - 10_000
+    ) {
+      return null;
+    }
+
+    const nextRevision = (base.activeTimer?.revision || 0) + 1;
+    const isRunning = timerState.status === 'RUNNING' || timerState.status === 'OVERTIME';
+    const isOvertime =
+      timerState.status === 'OVERTIME' ||
+      (timerState.status === 'PAUSED' && timerState.accumulatedMs >= timerState.targetDurationMs);
+    const targetMinutes = Math.max(1, Math.round(timerState.targetDurationMs / 60_000));
+
+    // For partner live presence elapsed badge, compute effective uninterrupted start time
+    const effectivePresenceStart = isRunning
+      ? (timerState.startedAt ?? Date.now()) - timerState.accumulatedMs
+      : null;
+
+    const nextFocusData: UserFocusData = {
+      ...base,
+      isFocusing: isRunning,
+      isOvertime,
+      sessionStartTime: effectivePresenceStart,
+      sessionTargetMinutes: timerState.status === 'IDLE' ? null : targetMinutes,
+      activeTimer: {
+        ...timerState,
+        revision: nextRevision,
+      },
+      lastUpdated: new Date().toISOString(),
+    };
+
+    return { nextFocusData, result: nextFocusData };
+  });
+
+  return res.result ?? null;
+}
+
+/**
+ * Atomically credits focus progress & increments sessions inside a Firestore transaction
+ * with sessionId idempotency so two synced devices can never double-save the same session
+ * or overwrite each other's daily totals.
+ */
+export async function saveFocusProgressAtomic(
+  name: string,
+  addedMinutes: number,
+  incrementCompletedSessions: boolean,
+  sessionMeta?: FocusSessionSettleMeta
+): Promise<{ focusData: UserFocusData | null; alreadySettled: boolean }> {
+  const key = focusKeyFor(name);
+  let alreadySettled = false;
+
+  const res = await mutateFocusInFirebaseTransaction<UserFocusData>(key, (existing) => {
+    const base = normalizeFocusDataForToday(
+      (existing as UserFocusData | null) || createInitialFocusData(name)
+    );
+
+    if (sessionMeta?.sessionId && base.lastSettledSessionId === sessionMeta.sessionId) {
+      alreadySettled = true;
+      return null;
+    }
+
+    const nextFocusData = applyFocusProgress(
+      base,
+      addedMinutes,
+      incrementCompletedSessions,
+      new Date(),
+      sessionMeta
+    );
+
+    return { nextFocusData, result: nextFocusData };
+  });
+
+  return {
+    focusData: res.result ?? null,
+    alreadySettled,
+  };
+}
+
+/**
+ * Atomically updates daily focus goal minutes inside a Firestore transaction.
+ */
+export async function updateDailyFocusGoalAtomic(
+  name: string,
+  newGoalMinutes: number
+): Promise<UserFocusData | null> {
+  const key = focusKeyFor(name);
+  const res = await mutateFocusInFirebaseTransaction<UserFocusData>(key, (existing) => {
+    const base = normalizeFocusDataForToday(
+      (existing as UserFocusData | null) || createInitialFocusData(name)
+    );
+    const nextFocusData = applyDailyGoalChange(base, newGoalMinutes);
+    return { nextFocusData, result: nextFocusData };
+  });
+
+  return res.result ?? null;
+}

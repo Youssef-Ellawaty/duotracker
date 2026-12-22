@@ -3,7 +3,6 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Navbar } from './components/Navbar';
 import { ChampionBanner } from './components/ChampionBanner';
 import { MyWeekView } from './components/Views/MyWeekView';
@@ -12,12 +11,11 @@ import { HistoryView } from './components/Views/HistoryView';
 import { HallOfFameView } from './components/Views/HallOfFameView';
 import { BacklogView } from './components/Views/BacklogView';
 import { FocusSessionsView } from './components/Views/FocusSessionsView';
-import { FocusPiPContent } from './components/Focus/FocusPiPContent';
 import { DraggableMiniTimer } from './components/Focus/DraggableMiniTimer';
 import { LoginModal } from './components/LoginModal';
 import { WeeklyGoalSetupModal } from './components/WeeklyGoalSetupModal';
 import { FirebaseConfigModal } from './components/FirebaseConfigModal';
-import { PastWeekRecord, TabView, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from './types';
+import { PastWeekRecord, RemoteActiveTimerState, TabView, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from './types';
 import {
   PRESET_USERS,
   createInitialWeeklyData,
@@ -39,8 +37,12 @@ import {
   persistBacklog,
   fetchRemoteFocus,
   persistFocus,
+  syncRemoteTimerState,
+  saveFocusProgressAtomic,
+  updateDailyFocusGoalAtomic,
 } from './utils/storage';
 import {
+  FocusSessionSettleMeta,
   applyDailyGoalChange,
   applyFocusProgress,
   normalizeFocusDataForToday,
@@ -101,48 +103,86 @@ export default function App() {
 
   const currentWeekInfo = calculateCurrentWeekInfo(scheduleConfig);
 
-  // Focus Sessions real-time save & presence callbacks (always read freshest refs)
+  // Focus Sessions transactional save & multi-device timer sync callbacks
   const handleSaveFocusProgress = useCallback(
-    async (addedMinutes: number, incrementCompletedSessions: boolean) => {
+    async (
+      addedMinutes: number,
+      incrementCompletedSessions: boolean,
+      sessionMeta: FocusSessionSettleMeta
+    ) => {
       const profile = userProfileRef.current;
       if (!profile) return;
+
       const base = myFocusRef.current || createInitialFocusData(profile.name);
-      const updated = applyFocusProgress(base, addedMinutes, incrementCompletedSessions);
-      myFocusRef.current = updated;
-      setMyFocusData(updated);
-      const saved = await persistFocus(profile.name, updated);
-      myFocusRef.current = saved;
-      setMyFocusData(saved);
+      const optimistic = applyFocusProgress(
+        base,
+        addedMinutes,
+        incrementCompletedSessions,
+        new Date(),
+        sessionMeta
+      );
+      myFocusRef.current = optimistic;
+      setMyFocusData(optimistic);
+
+      const { focusData: saved, alreadySettled } = await saveFocusProgressAtomic(
+        profile.name,
+        addedMinutes,
+        incrementCompletedSessions,
+        sessionMeta
+      );
+
+      if (alreadySettled) {
+        const latestRemote = await fetchRemoteFocus(profile.name);
+        if (latestRemote) {
+          myFocusRef.current = latestRemote;
+          setMyFocusData(latestRemote);
+        }
+        return { focusData: latestRemote, alreadySettled: true };
+      }
+
+      if (saved) {
+        myFocusRef.current = saved;
+        setMyFocusData(saved);
+      }
+      return { focusData: saved, alreadySettled: false };
     },
     []
   );
 
-  const handleFocusPresenceChange = useCallback(
-    async (
-      isFocusing: boolean,
-      sessionStartTime: number | null,
-      targetMinutes: number | null,
-      isOvertime: boolean = false
-    ) => {
-      const profile = userProfileRef.current;
-      if (!profile) return;
-      const base = normalizeFocusDataForToday(
-        myFocusRef.current || createInitialFocusData(profile.name)
-      );
-      const updated: UserFocusData = {
-        ...base,
-        isFocusing,
-        isOvertime,
-        sessionStartTime,
-        sessionTargetMinutes: targetMinutes,
-        lastUpdated: new Date().toISOString(),
-      };
-      myFocusRef.current = updated;
-      setMyFocusData(updated);
-      await persistFocus(profile.name, updated);
-    },
-    []
-  );
+  const handleSyncTimerState = useCallback(async (timerState: RemoteActiveTimerState) => {
+    const profile = userProfileRef.current;
+    if (!profile) return;
+
+    const base = normalizeFocusDataForToday(
+      myFocusRef.current || createInitialFocusData(profile.name)
+    );
+    const isRunning = timerState.status === 'RUNNING' || timerState.status === 'OVERTIME';
+    const isOvertime =
+      timerState.status === 'OVERTIME' ||
+      (timerState.status === 'PAUSED' && timerState.accumulatedMs >= timerState.targetDurationMs);
+    const targetMinutes = Math.max(1, Math.round(timerState.targetDurationMs / 60_000));
+    const effectivePresenceStart = isRunning
+      ? (timerState.startedAt ?? Date.now()) - timerState.accumulatedMs
+      : null;
+
+    const optimistic: UserFocusData = {
+      ...base,
+      isFocusing: isRunning,
+      isOvertime,
+      sessionStartTime: effectivePresenceStart,
+      sessionTargetMinutes: timerState.status === 'IDLE' ? null : targetMinutes,
+      activeTimer: timerState,
+      lastUpdated: new Date().toISOString(),
+    };
+    myFocusRef.current = optimistic;
+    setMyFocusData(optimistic);
+
+    const saved = await syncRemoteTimerState(profile.name, timerState);
+    if (saved) {
+      myFocusRef.current = saved;
+      setMyFocusData(saved);
+    }
+  }, []);
 
   const handleUpdateDailyFocusGoal = useCallback(async (newGoalMinutes: number) => {
     const profile = userProfileRef.current;
@@ -151,19 +191,22 @@ export default function App() {
     const updated = applyDailyGoalChange(base, newGoalMinutes);
     myFocusRef.current = updated;
     setMyFocusData(updated);
-    const saved = await persistFocus(profile.name, updated);
-    myFocusRef.current = saved;
-    setMyFocusData(saved);
+    const saved = await updateDailyFocusGoalAtomic(profile.name, newGoalMinutes);
+    if (saved) {
+      myFocusRef.current = saved;
+      setMyFocusData(saved);
+    }
   }, []);
 
-  // Lifted Focus Timer & Document PiP hooks so sessions stay alive across all tabs
+  // Lifted Focus Timer & Document PiP hooks so sessions stay alive & synced across all tabs & devices
   const focusTimer = useFocusTimer({
     userId: userProfile?.id || null,
+    remoteFocusData: myFocusData,
     onSaveProgress: handleSaveFocusProgress,
-    onPresenceChange: handleFocusPresenceChange,
+    onSyncTimerState: handleSyncTimerState,
   });
 
-  const documentPiP = useDocumentPiP();
+  const documentPiP = useDocumentPiP(focusTimer);
 
   // Re-normalize Focus daily totals & streaks automatically on midnight calendar rollover
   useEffect(() => {
@@ -872,13 +915,6 @@ export default function App() {
         isOpen={isFirebaseModalOpen}
         onClose={() => setIsFirebaseModalOpen(false)}
       />
-
-      {/* True Always-on-Top Document Picture-in-Picture Portal */}
-      {documentPiP.pipContainer &&
-        createPortal(
-          <FocusPiPContent timer={focusTimer} onClose={documentPiP.closeMiniTimer} />,
-          documentPiP.pipContainer
-        )}
 
       {/* Graceful Fallback: In-App Draggable Floating Mini Timer */}
       {documentPiP.isFallbackOpen && (
