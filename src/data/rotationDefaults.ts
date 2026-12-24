@@ -3,6 +3,7 @@ import {
   RotationDayTemplate,
   RotationItem,
   RotationItemType,
+  TrackType,
   UserRotationData,
 } from '../types';
 import { getLocalDateKey } from '../utils/focusHelpers';
@@ -11,6 +12,7 @@ export interface RotationSubjectPreset {
   id: string;
   labelAr: string;
   labelEn: string;
+  tracks: TrackType[];
   rule: 'SPLIT_TWO' | 'COMBINED_ONE' | 'PRACTICE_ONE';
   defaultLectureMinutes?: number;
   defaultPracticeMinutes?: number;
@@ -27,9 +29,8 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     id: 'chemistry',
     labelAr: 'كيمستري',
     labelEn: 'Chemistry',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 150, // 2.5h
-    defaultPracticeMinutes: 90, // 1.5h
     accentHex: '#10b981',
     dotClass: 'bg-emerald-400',
     cardTintClass: 'bg-emerald-500/[0.06]',
@@ -40,9 +41,8 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     id: 'physics',
     labelAr: 'فيزكس',
     labelEn: 'Physics',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 90, // 1.5h
-    defaultPracticeMinutes: 90, // 1.5h
     accentHex: '#f59e0b',
     dotClass: 'bg-amber-400',
     cardTintClass: 'bg-amber-500/[0.06]',
@@ -53,9 +53,8 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     id: 'math',
     labelAr: 'ماث',
     labelEn: 'Math',
+    tracks: ['SCI_MATH'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 120, // 2h
-    defaultPracticeMinutes: 90, // 1.5h
     accentHex: '#06b6d4',
     dotClass: 'bg-cyan-400',
     cardTintClass: 'bg-cyan-500/[0.06]',
@@ -66,9 +65,8 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     id: 'mechanics',
     labelAr: 'ميكا',
     labelEn: 'Mechanics',
+    tracks: ['SCI_MATH'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 120, // 2h
-    defaultPracticeMinutes: 90, // 1.5h
     accentHex: '#818cf8',
     dotClass: 'bg-indigo-400',
     cardTintClass: 'bg-indigo-500/[0.07]',
@@ -76,62 +74,11 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     borderClass: 'border-indigo-500/25 hover:border-indigo-500/45',
   },
   {
-    id: 'arabic',
-    labelAr: 'عربي',
-    labelEn: 'Arabic',
-    rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 60, // 1h
-    defaultPracticeMinutes: 90, // 1.5h
-    accentHex: '#fb7185',
-    dotClass: 'bg-rose-400',
-    cardTintClass: 'bg-rose-500/[0.06]',
-    textClass: 'text-rose-300',
-    borderClass: 'border-rose-500/20 hover:border-rose-500/40',
-  },
-  {
-    id: 'french',
-    labelAr: 'فرنش',
-    labelEn: 'French',
-    rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 45, // 45m
-    defaultPracticeMinutes: 90, // 1.5h
-    accentHex: '#a78bfa',
-    dotClass: 'bg-violet-400',
-    cardTintClass: 'bg-violet-500/[0.06]',
-    textClass: 'text-violet-300',
-    borderClass: 'border-violet-500/20 hover:border-violet-500/40',
-  },
-  {
-    id: 'english',
-    labelAr: 'إنجلش',
-    labelEn: 'English',
-    rule: 'COMBINED_ONE',
-    defaultCombinedMinutes: 90, // 1.5h
-    accentHex: '#38bdf8',
-    dotClass: 'bg-sky-400',
-    cardTintClass: 'bg-sky-500/[0.06]',
-    textClass: 'text-sky-300',
-    borderClass: 'border-sky-500/20 hover:border-sky-500/40',
-  },
-  {
-    id: 'urt',
-    labelAr: 'URT',
-    labelEn: 'URT',
-    rule: 'PRACTICE_ONE',
-    defaultPracticeMinutes: 60, // 1h
-    accentHex: '#e879f9',
-    dotClass: 'bg-fuchsia-400',
-    cardTintClass: 'bg-fuchsia-500/[0.06]',
-    textClass: 'text-fuchsia-300',
-    borderClass: 'border-fuchsia-500/20 hover:border-fuchsia-500/40',
-  },
-  {
     id: 'biology',
     labelAr: 'بايو',
     labelEn: 'Biology',
+    tracks: ['SCI_BIO'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 120,
-    defaultPracticeMinutes: 90,
     accentHex: '#4ade80',
     dotClass: 'bg-green-400',
     cardTintClass: 'bg-green-500/[0.06]',
@@ -142,14 +89,61 @@ export const ROTATION_SUBJECT_PRESETS: RotationSubjectPreset[] = [
     id: 'geology',
     labelAr: 'جيو',
     labelEn: 'Geology',
+    tracks: ['SCI_BIO'],
     rule: 'SPLIT_TWO',
-    defaultLectureMinutes: 90,
-    defaultPracticeMinutes: 60,
     accentHex: '#fb923c',
     dotClass: 'bg-orange-400',
     cardTintClass: 'bg-orange-500/[0.06]',
     textClass: 'text-orange-300',
     borderClass: 'border-orange-500/20 hover:border-orange-500/40',
+  },
+  {
+    id: 'arabic',
+    labelAr: 'عربي',
+    labelEn: 'Arabic',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
+    rule: 'SPLIT_TWO',
+    accentHex: '#fb7185',
+    dotClass: 'bg-rose-400',
+    cardTintClass: 'bg-rose-500/[0.06]',
+    textClass: 'text-rose-300',
+    borderClass: 'border-rose-500/20 hover:border-rose-500/40',
+  },
+  {
+    id: 'french',
+    labelAr: 'فرنش',
+    labelEn: 'French',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
+    rule: 'SPLIT_TWO',
+    accentHex: '#a78bfa',
+    dotClass: 'bg-violet-400',
+    cardTintClass: 'bg-violet-500/[0.06]',
+    textClass: 'text-violet-300',
+    borderClass: 'border-violet-500/20 hover:border-violet-500/40',
+  },
+  {
+    id: 'english',
+    labelAr: 'إنجلش',
+    labelEn: 'English',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
+    rule: 'COMBINED_ONE',
+    accentHex: '#38bdf8',
+    dotClass: 'bg-sky-400',
+    cardTintClass: 'bg-sky-500/[0.06]',
+    textClass: 'text-sky-300',
+    borderClass: 'border-sky-500/20 hover:border-sky-500/40',
+  },
+  {
+    id: 'urt',
+    labelAr: 'URT',
+    labelEn: 'URT',
+    tracks: ['SCI_MATH', 'SCI_BIO'],
+    rule: 'PRACTICE_ONE',
+    accentHex: '#e879f9',
+    dotClass: 'bg-fuchsia-400',
+    cardTintClass: 'bg-fuchsia-500/[0.06]',
+    textClass: 'text-fuchsia-300',
+    borderClass: 'border-fuchsia-500/20 hover:border-fuchsia-500/40',
   },
 ];
 
@@ -163,6 +157,10 @@ export const CUSTOM_SUBJECT_STYLE = {
   textClass: 'text-slate-300',
   borderClass: 'border-slate-700/70 hover:border-slate-600',
 };
+
+export function getRotationSubjectsForTrack(track: TrackType): RotationSubjectPreset[] {
+  return ROTATION_SUBJECT_PRESETS.filter((s) => s.tracks.includes(track));
+}
 
 export function getSubjectPreset(subjectId: string): RotationSubjectPreset | undefined {
   return ROTATION_SUBJECT_PRESETS.find((s) => s.id === subjectId);
@@ -230,58 +228,60 @@ export function createRotationItemId(prefix = 'rot'): string {
  */
 export function generateItemsForSubject(
   subjectId: string,
-  mode: 'AUTO' | 'LECTURE' | 'PRACTICE' | 'COMBINED' = 'AUTO',
-  overrideMinutes?: { lecture?: number; practice?: number; combined?: number }
+  mode: 'AUTO' | 'LECTURE' | 'PRACTICE' | 'COMBINED' = 'AUTO'
 ): RotationItem[] {
   const preset = getSubjectPreset(subjectId);
   if (!preset) return [];
 
-  const makeLecture = (mins?: number): RotationItem => ({
+  const makeLecture = (): RotationItem => ({
     id: createRotationItemId('lec'),
     subjectId: preset.id,
     subjectLabel: preset.labelAr,
     title: `${preset.labelAr} — شرح`,
     type: 'LECTURE',
-    durationMinutes: mins ?? preset.defaultLectureMinutes,
   });
 
-  const makePractice = (mins?: number): RotationItem => ({
+  const makePractice = (): RotationItem => ({
     id: createRotationItemId('prc'),
     subjectId: preset.id,
     subjectLabel: preset.labelAr,
     title: `${preset.labelAr} — حل`,
     type: 'PRACTICE',
-    durationMinutes: mins ?? preset.defaultPracticeMinutes,
   });
 
-  const makeCombined = (mins?: number): RotationItem => ({
+  const makeCombined = (): RotationItem => ({
     id: createRotationItemId('cmb'),
     subjectId: preset.id,
     subjectLabel: preset.labelAr,
     title: `${preset.labelAr} — شرح + حل`,
     type: 'COMBINED',
-    durationMinutes: mins ?? preset.defaultCombinedMinutes ?? 90,
   });
 
-  if (mode === 'LECTURE') return [makeLecture(overrideMinutes?.lecture)];
-  if (mode === 'PRACTICE') return [makePractice(overrideMinutes?.practice)];
-  if (mode === 'COMBINED') return [makeCombined(overrideMinutes?.combined)];
+  if (mode === 'LECTURE') return [makeLecture()];
+  if (mode === 'PRACTICE') return [makePractice()];
+  if (mode === 'COMBINED') return [makeCombined()];
 
   // AUTO rule enforcement
-  if (preset.rule === 'COMBINED_ONE') return [makeCombined(overrideMinutes?.combined)];
-  if (preset.rule === 'PRACTICE_ONE') return [makePractice(overrideMinutes?.practice)];
-  return [makeLecture(overrideMinutes?.lecture), makePractice(overrideMinutes?.practice)];
+  if (preset.rule === 'COMBINED_ONE') return [makeCombined()];
+  if (preset.rule === 'PRACTICE_ONE') return [makePractice()];
+  return [makeLecture(), makePractice()];
 }
 
 /**
- * Exact pre-populated default 7-Day Rotation Template specified by the user.
+ * Track-aware default 7-Day Rotation Template:
+ * - SCI_MATH (علمي رياضة): Math & Mechanics
+ * - SCI_BIO  (علمي علوم):  Biology & Geology
  */
-export function createDefaultRotationTemplate(): RotationDayTemplate[] {
+export function createDefaultRotationTemplate(track: TrackType = 'SCI_MATH'): RotationDayTemplate[] {
   const build = (dayNumber: number, nickname: string, items: RotationItem[]): RotationDayTemplate => ({
     dayNumber,
     nickname,
     items,
   });
+
+  const isBio = track === 'SCI_BIO';
+  const trackSubjectA = isBio ? 'biology' : 'math';
+  const trackSubjectB = isBio ? 'geology' : 'mechanics';
 
   return [
     build(1, '', [
@@ -291,7 +291,7 @@ export function createDefaultRotationTemplate(): RotationDayTemplate[] {
     ]),
     build(2, '', [
       ...generateItemsForSubject('physics'),
-      ...generateItemsForSubject('mechanics'),
+      ...generateItemsForSubject(trackSubjectB),
       ...generateItemsForSubject('english'),
     ]),
     build(3, '', [
@@ -299,12 +299,12 @@ export function createDefaultRotationTemplate(): RotationDayTemplate[] {
       ...generateItemsForSubject('arabic'),
     ]),
     build(4, '', [
-      ...generateItemsForSubject('math'),
+      ...generateItemsForSubject(trackSubjectA),
       ...generateItemsForSubject('french'),
       ...generateItemsForSubject('urt'),
     ]),
     build(5, '', [
-      ...generateItemsForSubject('mechanics'),
+      ...generateItemsForSubject(trackSubjectB),
       ...generateItemsForSubject('physics'),
       ...generateItemsForSubject('english'),
     ]),
@@ -313,7 +313,7 @@ export function createDefaultRotationTemplate(): RotationDayTemplate[] {
       ...generateItemsForSubject('french'),
     ]),
     build(7, '', [
-      ...generateItemsForSubject('math'),
+      ...generateItemsForSubject(trackSubjectA),
       ...generateItemsForSubject('arabic'),
     ]),
   ];
@@ -337,8 +337,13 @@ export function getSuggestedNextDay(lastCompletedDayNumber: number | null): numb
   return lastCompletedDayNumber >= 7 ? 1 : lastCompletedDayNumber + 1;
 }
 
-export function createInitialRotationData(userName: string): UserRotationData {
-  const template = createDefaultRotationTemplate();
+export function inferTrackFromName(userName: string): TrackType {
+  return userName.toLowerCase().includes('emy') ? 'SCI_BIO' : 'SCI_MATH';
+}
+
+export function createInitialRotationData(userName: string, track?: TrackType): UserRotationData {
+  const resolvedTrack = track || inferTrackFromName(userName);
+  const template = createDefaultRotationTemplate(resolvedTrack);
   const todayKey = getLocalDateKey();
   return {
     userId: userName.toLowerCase().includes('emy') ? 'user_emy' : 'user_youssef',
@@ -358,9 +363,13 @@ export function createInitialRotationData(userName: string): UserRotationData {
  * Ensures the loaded rotation object always has 7 valid Day columns (1..7)
  * and safely handles legacy/partial records.
  */
-export function normalizeRotationData(raw: UserRotationData | null, userName: string): UserRotationData {
+export function normalizeRotationData(
+  raw: UserRotationData | null,
+  userName: string,
+  track?: TrackType
+): UserRotationData {
   if (!raw || !Array.isArray(raw.template) || raw.template.length === 0) {
-    return createInitialRotationData(userName);
+    return createInitialRotationData(userName, track);
   }
 
   const byDay = new Map<number, RotationDayTemplate>();

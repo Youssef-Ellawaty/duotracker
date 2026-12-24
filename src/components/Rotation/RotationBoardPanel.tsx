@@ -16,8 +16,6 @@ import {
 } from 'lucide-react';
 import { RotationDayTemplate, RotationItem } from '../../types';
 import {
-  calculateDayTotalMinutes,
-  formatRotationDuration,
   getItemTypeColorClass,
   getItemTypeLabel,
   getSubjectVisuals,
@@ -118,7 +116,6 @@ export const RotationBoardPanel: React.FC<RotationBoardPanelProps> = ({
     handleDragEnd();
   };
 
-  const totalWeeklyMinutes = template.reduce((sum, d) => sum + calculateDayTotalMinutes(d.items), 0);
   const totalWeeklyItems = template.reduce((sum, d) => sum + d.items.length, 0);
 
   return (
@@ -129,12 +126,6 @@ export const RotationBoardPanel: React.FC<RotationBoardPanelProps> = ({
           <span className="font-semibold text-slate-200">جدول الدوران المرن (7 أيام)</span>
           <span aria-hidden="true" className="text-slate-600">·</span>
           <span className="tabular-nums">{totalWeeklyItems} عنصر</span>
-          {totalWeeklyMinutes > 0 && (
-            <>
-              <span aria-hidden="true" className="text-slate-600">·</span>
-              <span className="tabular-nums" dir="ltr">{formatRotationDuration(totalWeeklyMinutes)}</span>
-            </>
-          )}
           <span aria-hidden="true" className="hidden md:inline text-slate-600">·</span>
           <span className="hidden md:inline text-slate-500">اسحب الكروت بين الأيام أو عدّل كل يوم بحرية</span>
         </div>
@@ -191,7 +182,6 @@ export const RotationBoardPanel: React.FC<RotationBoardPanelProps> = ({
       >
         {template.map((day) => {
           const isTodayActive = day.dayNumber === activeDayNumber;
-          const totalMins = calculateDayTotalMinutes(day.items);
           const isDropZone = dropTargetDay === day.dayNumber && dragPayload?.fromDay !== day.dayNumber;
 
           return (
@@ -302,14 +292,6 @@ export const RotationBoardPanel: React.FC<RotationBoardPanelProps> = ({
                 {/* Unboxed stats */}
                 <div className="flex items-center gap-2 text-[11px] text-slate-400 tabular-nums">
                   <span>{day.items.length} عناصر</span>
-                  {totalMins > 0 && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                      <span dir="ltr" className="text-slate-300 font-semibold">
-                        {formatRotationDuration(totalMins)}
-                      </span>
-                    </>
-                  )}
                 </div>
               </div>
 
@@ -360,14 +342,6 @@ export const RotationBoardPanel: React.FC<RotationBoardPanelProps> = ({
                               <span className="text-xs font-bold text-slate-100 leading-snug break-words">
                                 {item.title}
                               </span>
-                              {item.durationMinutes && item.durationMinutes > 0 && (
-                                <span
-                                  dir="ltr"
-                                  className="text-[11px] font-semibold text-slate-300 tabular-nums shrink-0"
-                                >
-                                  {formatRotationDuration(item.durationMinutes)}
-                                </span>
-                              )}
                             </div>
 
                             <div className="mt-1.5 flex items-center justify-between gap-2">

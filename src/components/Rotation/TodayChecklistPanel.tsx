@@ -22,8 +22,6 @@ import {
   RotationItemType,
 } from '../../types';
 import {
-  calculateDayTotalMinutes,
-  formatRotationDuration,
   getItemTypeColorClass,
   getItemTypeLabel,
   getSuggestedNextDay,
@@ -90,8 +88,6 @@ export const TodayChecklistPanel: React.FC<TodayChecklistPanelProps> = ({
   const totalCount = dailyTasks.length;
   const completedCount = dailyTasks.filter((t) => t.completed).length;
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-  const totalMinutes = calculateDayTotalMinutes(dailyTasks);
-  const remainingMinutes = calculateDayTotalMinutes(dailyTasks.filter((t) => !t.completed));
   const hasAnyProgress = completedCount > 0 || dailyTasks.some((t) => t.source === 'ONE_OFF');
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -260,20 +256,6 @@ export const TodayChecklistPanel: React.FC<TodayChecklistPanelProps> = ({
                 <span className={allCompleted ? 'text-emerald-400 font-bold' : 'text-slate-300 font-semibold'}>
                   {progressPct}%
                 </span>
-                {totalMinutes > 0 && (
-                  <>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span>
-                      المتبقي:{' '}
-                      <strong dir="ltr" className="text-slate-200 font-semibold">
-                        {remainingMinutes > 0 ? formatRotationDuration(remainingMinutes) : '0m'}
-                      </strong>
-                      <span className="text-slate-500">
-                        {' '}/ <span dir="ltr">{formatRotationDuration(totalMinutes)}</span>
-                      </span>
-                    </span>
-                  </>
-                )}
               </div>
             </div>
 
@@ -389,19 +371,6 @@ export const TodayChecklistPanel: React.FC<TodayChecklistPanelProps> = ({
                       >
                         {getItemTypeLabel(task.type)}
                       </span>
-                      {task.durationMinutes && task.durationMinutes > 0 && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-700">·</span>
-                          <span
-                            dir="ltr"
-                            className={`tabular-nums font-medium ${
-                              task.completed ? 'text-slate-600' : 'text-slate-400'
-                            }`}
-                          >
-                            {formatRotationDuration(task.durationMinutes)}
-                          </span>
-                        </>
-                      )}
                       {task.source === 'ONE_OFF' && (
                         <>
                           <span aria-hidden="true" className="text-slate-700">·</span>

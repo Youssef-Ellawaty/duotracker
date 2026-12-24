@@ -307,12 +307,12 @@ export default function App() {
         await persistFocus(profile.partnerName, initialPartnerFocus);
       }
 
-      // مزامنة وتهيئة جدول الـ 7 أيام المرن (معزول لكل مستخدم)
+      // مزامنة وتهيئة جدول الـ 7 أيام المرن (معزول لكل مستخدم وحسب الشعبة)
       if (myRotation) {
-        const normalizedRotation = normalizeRotationData(myRotation, profile.name);
+        const normalizedRotation = normalizeRotationData(myRotation, profile.name, myTrack);
         setMyRotationData(normalizedRotation);
       } else {
-        const initialRotation = createInitialRotationData(profile.name);
+        const initialRotation = createInitialRotationData(profile.name, myTrack);
         setMyRotationData(initialRotation);
         await persistRotation(profile.name, initialRotation);
       }
@@ -640,7 +640,8 @@ export default function App() {
       if (data?.rotation_data) {
         const normalized = normalizeRotationData(
           data.rotation_data as UserRotationData,
-          userProfile.name
+          userProfile.name,
+          myTrack
         );
         writeLocalRotationFallback(userProfile.name, normalized);
         setMyRotationData(normalized);
@@ -938,7 +939,14 @@ export default function App() {
 
         {activeTab === 'PLANNER' && (
           <StudyRotationView
-            rotationData={myRotationData || createInitialRotationData(userProfile.name)}
+            rotationData={
+              myRotationData ||
+              createInitialRotationData(
+                userProfile.name,
+                getTrackForName(userProfile.name, userProfile.track)
+              )
+            }
+            track={getTrackForName(userProfile.name, userProfile.track)}
             onUpdateRotation={handleUpdateMyRotation}
           />
         )}

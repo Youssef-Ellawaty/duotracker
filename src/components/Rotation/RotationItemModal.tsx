@@ -1,34 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { X, Plus, Sparkles, Clock, BookOpen, PenTool, Layers, Tag } from 'lucide-react';
-import { RotationItem, RotationItemType } from '../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Plus, Sparkles, BookOpen, PenTool, Layers, Tag } from 'lucide-react';
+import { RotationItem, RotationItemType, TrackType } from '../../types';
 import {
-  ROTATION_SUBJECT_PRESETS,
   createRotationItemId,
-  formatRotationDuration,
   generateItemsForSubject,
   getItemTypeLabel,
+  getRotationSubjectsForTrack,
   getSubjectPreset,
 } from '../../data/rotationDefaults';
 
 interface RotationItemModalProps {
   isOpen: boolean;
   mode: 'ADD' | 'EDIT';
+  track: TrackType;
   contextLabel: string; // e.g., "Day 1" or "مهام النهارده"
   editingItem?: RotationItem | null;
   onClose: () => void;
   onSubmitItems: (items: RotationItem[]) => void;
 }
-
-const DURATION_PRESETS = [
-  { label: 'بدون', value: '' },
-  { label: '30m', value: '30' },
-  { label: '45m', value: '45' },
-  { label: '1h', value: '60' },
-  { label: '1.5h', value: '90' },
-  { label: '2h', value: '120' },
-  { label: '2.5h', value: '150' },
-  { label: '3h', value: '180' },
-];
 
 const ITEM_TYPES: { id: RotationItemType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'LECTURE', label: 'شرح', icon: BookOpen },
@@ -40,23 +29,25 @@ const ITEM_TYPES: { id: RotationItemType; label: string; icon: React.ComponentTy
 export const RotationItemModal: React.FC<RotationItemModalProps> = ({
   isOpen,
   mode,
+  track,
   contextLabel,
   editingItem,
   onClose,
   onSubmitItems,
 }) => {
+  const trackSubjects = useMemo(() => getRotationSubjectsForTrack(track), [track]);
+
   const [addTab, setAddTab] = useState<'SUBJECT' | 'CUSTOM'>('SUBJECT');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('chemistry');
   const [subjectMode, setSubjectMode] = useState<'AUTO' | 'LECTURE' | 'PRACTICE' | 'COMBINED'>('AUTO');
-  const [lectureMins, setLectureMins] = useState<string>('150');
-  const [practiceMins, setPracticeMins] = useState<string>('90');
-  const [combinedMins, setCombinedMins] = useState<string>('90');
 
   const [customTitle, setCustomTitle] = useState<string>('');
   const [customType, setCustomType] = useState<RotationItemType>('CUSTOM');
-  const [customMins, setCustomMins] = useState<string>('');
 
-  const selectedPreset = getSubjectPreset(selectedSubjectId) || ROTATION_SUBJECT_PRESETS[0];
+  const selectedPreset =
+    trackSubjects.find((s) => s.id === selectedSubjectId) ||
+    getSubjectPreset(selectedSubjectId) ||
+    trackSubjects[0];
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,45 +55,25 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
     if (mode === 'EDIT' && editingItem) {
       setCustomTitle(editingItem.title);
       setCustomType(editingItem.type);
-      setCustomMins(editingItem.durationMinutes && editingItem.durationMinutes > 0 ? String(editingItem.durationMinutes) : '');
     } else {
       setAddTab('SUBJECT');
-      setSelectedSubjectId('chemistry');
+      setSelectedSubjectId(trackSubjects[0]?.id || 'chemistry');
       setSubjectMode('AUTO');
-      const chem = getSubjectPreset('chemistry');
-      setLectureMins(chem?.defaultLectureMinutes ? String(chem.defaultLectureMinutes) : '');
-      setPracticeMins(chem?.defaultPracticeMinutes ? String(chem.defaultPracticeMinutes) : '');
-      setCombinedMins(chem?.defaultCombinedMinutes ? String(chem.defaultCombinedMinutes) : '90');
       setCustomTitle('');
       setCustomType('CUSTOM');
-      setCustomMins('');
     }
-  }, [isOpen, mode, editingItem]);
+  }, [isOpen, mode, editingItem, trackSubjects]);
 
   useEffect(() => {
     if (!isOpen || mode !== 'ADD') return;
-    const preset = getSubjectPreset(selectedSubjectId);
-    if (!preset) return;
     setSubjectMode('AUTO');
-    setLectureMins(preset.defaultLectureMinutes ? String(preset.defaultLectureMinutes) : '90');
-    setPracticeMins(preset.defaultPracticeMinutes ? String(preset.defaultPracticeMinutes) : '90');
-    setCombinedMins(preset.defaultCombinedMinutes ? String(preset.defaultCombinedMinutes) : '90');
   }, [selectedSubjectId, isOpen, mode]);
 
   if (!isOpen) return null;
 
-  const parseMins = (val: string): number | undefined => {
-    const n = parseInt(val, 10);
-    return Number.isFinite(n) && n > 0 ? Math.min(n, 720) : undefined;
-  };
-
   const previewItems: RotationItem[] =
-    mode === 'ADD' && addTab === 'SUBJECT'
-      ? generateItemsForSubject(selectedPreset.id, subjectMode, {
-          lecture: parseMins(lectureMins),
-          practice: parseMins(practiceMins),
-          combined: parseMins(combinedMins),
-        })
+    mode === 'ADD' && addTab === 'SUBJECT' && selectedPreset
+      ? generateItemsForSubject(selectedPreset.id, subjectMode)
       : [];
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -111,12 +82,13 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
     if (mode === 'EDIT' && editingItem) {
       const trimmed = customTitle.trim();
       if (!trimmed) return;
+      const { durationMinutes: _unused, ...rest } = editingItem;
+      void _unused;
       onSubmitItems([
         {
-          ...editingItem,
+          ...rest,
           title: trimmed,
           type: customType,
-          durationMinutes: parseMins(customMins),
         },
       ]);
       onClose();
@@ -137,7 +109,6 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
           subjectLabel: trimmed,
           title: trimmed,
           type: customType,
-          durationMinutes: parseMins(customMins),
         },
       ]);
       onClose();
@@ -204,16 +175,16 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
             </div>
           )}
 
-          {mode === 'ADD' && addTab === 'SUBJECT' ? (
+          {mode === 'ADD' && addTab === 'SUBJECT' && selectedPreset ? (
             <div className="space-y-4">
-              {/* Subject Picker Grid */}
+              {/* Subject Picker Grid (Filtered by Track) */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-2">
-                  المادة
+                  المادة ({track === 'SCI_BIO' ? 'علمي علوم' : 'علمي رياضة'})
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {ROTATION_SUBJECT_PRESETS.map((subject) => {
-                    const isSelected = subject.id === selectedSubjectId;
+                  {trackSubjects.map((subject) => {
+                    const isSelected = subject.id === selectedPreset.id;
                     return (
                       <button
                         key={subject.id}
@@ -280,73 +251,6 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
                 </div>
               </div>
 
-              {/* Editable Durations */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(subjectMode === 'LECTURE' ||
-                  (subjectMode === 'AUTO' && selectedPreset.rule === 'SPLIT_TWO')) && (
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
-                      <Clock className="w-3.5 h-3.5 text-violet-400" />
-                      <span>مدة الشرح (بالدقائق - اختياري)</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="720"
-                      step="5"
-                      dir="ltr"
-                      value={lectureMins}
-                      onChange={(e) => setLectureMins(e.target.value)}
-                      placeholder="مثال: 150"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-sm text-white tabular-nums focus:border-emerald-500/50"
-                    />
-                  </div>
-                )}
-
-                {(subjectMode === 'PRACTICE' ||
-                  (subjectMode === 'AUTO' &&
-                    (selectedPreset.rule === 'SPLIT_TWO' || selectedPreset.rule === 'PRACTICE_ONE'))) && (
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
-                      <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>مدة الحل (بالدقائق - اختياري)</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="720"
-                      step="5"
-                      dir="ltr"
-                      value={practiceMins}
-                      onChange={(e) => setPracticeMins(e.target.value)}
-                      placeholder="مثال: 90"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-sm text-white tabular-nums focus:border-emerald-500/50"
-                    />
-                  </div>
-                )}
-
-                {(subjectMode === 'COMBINED' ||
-                  (subjectMode === 'AUTO' && selectedPreset.rule === 'COMBINED_ONE')) && (
-                  <div className="sm:col-span-2">
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
-                      <Clock className="w-3.5 h-3.5 text-sky-400" />
-                      <span>المدة التقديرية (بالدقائق - اختياري)</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="720"
-                      step="5"
-                      dir="ltr"
-                      value={combinedMins}
-                      onChange={(e) => setCombinedMins(e.target.value)}
-                      placeholder="مثال: 90"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-sm text-white tabular-nums focus:border-emerald-500/50"
-                    />
-                  </div>
-                )}
-              </div>
-
               {/* Live Preview */}
               <div className="rounded-xl bg-slate-950/60 border border-slate-800/80 p-3 space-y-2">
                 <div className="text-[11px] font-semibold text-slate-400">
@@ -362,8 +266,8 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${selectedPreset.dotClass}`} />
                         <span className="font-semibold truncate">{item.title}</span>
                       </div>
-                      <span className="text-[11px] text-slate-400 tabular-nums shrink-0" dir="ltr">
-                        {item.durationMinutes ? formatRotationDuration(item.durationMinutes) : getItemTypeLabel(item.type)}
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {getItemTypeLabel(item.type)}
                       </span>
                     </div>
                   ))}
@@ -411,40 +315,6 @@ export const RotationItemModal: React.FC<RotationItemModalProps> = ({
                       </button>
                     );
                   })}
-                </div>
-              </div>
-
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>المدة التقديرية (بالدقائق - اختياري)</span>
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="720"
-                  step="5"
-                  dir="ltr"
-                  value={customMins}
-                  onChange={(e) => setCustomMins(e.target.value)}
-                  placeholder="اتركه فارغاً لو بدون وقت"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950/75 border border-slate-800 text-sm text-white placeholder:text-slate-500 tabular-nums focus:border-emerald-500/50"
-                />
-                <div className="flex flex-wrap gap-1.5 mt-2" dir="ltr">
-                  {DURATION_PRESETS.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => setCustomMins(p.value)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer tabular-nums ${
-                        customMins === p.value
-                          ? 'bg-slate-700/90 border-slate-500 text-white'
-                          : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
                 </div>
               </div>
             </div>

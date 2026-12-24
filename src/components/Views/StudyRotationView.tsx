@@ -6,6 +6,7 @@ import {
   DailyTaskItem,
   RotationItem,
   RotationItemType,
+  TrackType,
   UserRotationData,
 } from '../../types';
 import {
@@ -21,6 +22,7 @@ import { RotationItemModal } from '../Rotation/RotationItemModal';
 
 interface StudyRotationViewProps {
   rotationData: UserRotationData;
+  track: TrackType;
   onUpdateRotation: (next: UserRotationData) => void;
 }
 
@@ -33,6 +35,7 @@ type ModalState =
 
 export const StudyRotationView: React.FC<StudyRotationViewProps> = ({
   rotationData,
+  track,
   onUpdateRotation,
 }) => {
   const [subView, setSubView] = useState<'TODAY' | 'BOARD'>('TODAY');
@@ -156,7 +159,7 @@ export const StudyRotationView: React.FC<StudyRotationViewProps> = ({
   };
 
   const handleResetToDefault = () => {
-    const freshTemplate = createDefaultRotationTemplate();
+    const freshTemplate = createDefaultRotationTemplate(track);
     const activeDayObj =
       freshTemplate.find((d) => d.dayNumber === rotationData.activeDayNumber) || freshTemplate[0];
     commit({
@@ -271,7 +274,6 @@ export const StudyRotationView: React.FC<StudyRotationViewProps> = ({
       subjectLabel: task.subjectLabel,
       title: task.title,
       type: task.type,
-      ...(task.durationMinutes ? { durationMinutes: task.durationMinutes } : {}),
     };
     const template = rotationData.template.map((d) =>
       d.dayNumber === rotationData.activeDayNumber
@@ -431,6 +433,7 @@ export const StudyRotationView: React.FC<StudyRotationViewProps> = ({
       <RotationItemModal
         isOpen={modal.open}
         mode={modal.open ? modal.mode : 'ADD'}
+        track={track}
         contextLabel={
           modal.open
             ? modal.target === 'BOARD'
