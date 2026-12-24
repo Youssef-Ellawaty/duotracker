@@ -12,12 +12,13 @@ import { HistoryView } from './components/Views/HistoryView';
 import { HallOfFameView } from './components/Views/HallOfFameView';
 import { BacklogView } from './components/Views/BacklogView';
 import { FocusSessionsView } from './components/Views/FocusSessionsView';
+import { StudyRotationView } from './components/Views/StudyRotationView';
 import { FocusPiPContent } from './components/Focus/FocusPiPContent';
 import { DraggableMiniTimer } from './components/Focus/DraggableMiniTimer';
 import { LoginModal } from './components/LoginModal';
 import { WeeklyGoalSetupModal } from './components/WeeklyGoalSetupModal';
 import { FirebaseConfigModal } from './components/FirebaseConfigModal';
-import { PastWeekRecord, RemoteActiveTimerState, TabView, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from './types';
+import { PastWeekRecord, RemoteActiveTimerState, TabView, UserBacklogData, UserFocusData, UserProfile, UserRotationData, WeeklyData } from './types';
 import {
   PRESET_USERS,
   createInitialWeeklyData,
@@ -29,6 +30,7 @@ import {
   weekKeyFor,
   backlogKeyFor,
   focusKeyFor,
+  rotationKeyFor,
   fetchRemoteProfile,
   persistProfile,
   fetchRemoteWeek,
@@ -39,10 +41,17 @@ import {
   persistBacklog,
   fetchRemoteFocus,
   persistFocus,
+  fetchRemoteRotation,
+  persistRotation,
+  writeLocalRotationFallback,
   syncRemoteTimerState,
   saveFocusProgressAtomic,
   updateDailyFocusGoalAtomic,
 } from './utils/storage';
+import {
+  createInitialRotationData,
+  normalizeRotationData,
+} from './data/rotationDefaults';
 import {
   FocusSessionSettleMeta,
   applyDailyGoalChange,
@@ -90,6 +99,7 @@ export default function App() {
   const [partnerBacklogData, setPartnerBacklogData] = useState<UserBacklogData | null>(null);
   const [myFocusData, setMyFocusData] = useState<UserFocusData | null>(null);
   const [partnerFocusData, setPartnerFocusData] = useState<UserFocusData | null>(null);
+  const [myRotationData, setMyRotationData] = useState<UserRotationData | null>(null);
   const [pastWeeks, setPastWeeks] = useState<PastWeekRecord[]>([]);
 
   const myFocusRef = useRef<UserFocusData | null>(null);
@@ -242,6 +252,7 @@ export default function App() {
         partnerBacklog,
         myFocus,
         partnerFocus,
+        myRotation,
       ] = await Promise.all([
         calibrateServerClockOffset(true),
         fetchScheduleFromFirebase(),
@@ -252,6 +263,7 @@ export default function App() {
         fetchRemoteBacklog(profile.partnerName),
         fetchRemoteFocus(profile.name),
         fetchRemoteFocus(profile.partnerName),
+        fetchRemoteRotation(profile.name),
       ]);
 
       // مزامنة وتهيئة المتراكمات
@@ -293,6 +305,16 @@ export default function App() {
         const initialPartnerFocus = createInitialFocusData(profile.partnerName);
         setPartnerFocusData(initialPartnerFocus);
         await persistFocus(profile.partnerName, initialPartnerFocus);
+      }
+
+      // مزامنة وتهيئة جدول الـ 7 أيام المرن (معزول لكل مستخدم)
+      if (myRotation) {
+        const normalizedRotation = normalizeRotationData(myRotation, profile.name);
+        setMyRotationData(normalizedRotation);
+      } else {
+        const initialRotation = createInitialRotationData(profile.name);
+        setMyRotationData(initialRotation);
+        await persistRotation(profile.name, initialRotation);
       }
 
       const validSchedule = safeSchedule(schedule);
@@ -531,6 +553,7 @@ export default function App() {
     setPartnerBacklogData(null);
     setMyFocusData(null);
     setPartnerFocusData(null);
+    setMyRotationData(null);
     myFocusRef.current = null;
     setPastWeeks([]);
     setScheduleConfig(EMPTY_SCHEDULE_CONFIG);
@@ -547,6 +570,7 @@ export default function App() {
     const partnerBacklogKey = backlogKeyFor(userProfile.partnerName);
     const myFocusKey = focusKeyFor(userProfile.name);
     const partnerFocusKey = focusKeyFor(userProfile.partnerName);
+    const myRotationKey = rotationKeyFor(userProfile.name);
     const myTrack = getTrackForName(userProfile.name, userProfile.track);
     const partnerTrack = getTrackForName(userProfile.partnerName, userProfile.partnerTrack);
 
@@ -611,6 +635,18 @@ export default function App() {
       }
     });
 
+    // 9. مزامنة جدول الـ 7 أيام ومهام النهارده لحظياً (معزول لكل مستخدم)
+    const unsubMyRotation = subscribeToFirebaseDoc('duotracker_rotation', myRotationKey, (data) => {
+      if (data?.rotation_data) {
+        const normalized = normalizeRotationData(
+          data.rotation_data as UserRotationData,
+          userProfile.name
+        );
+        writeLocalRotationFallback(userProfile.name, normalized);
+        setMyRotationData(normalized);
+      }
+    });
+
     return () => {
       unsubMyWeek();
       unsubPartnerWeek();
@@ -620,6 +656,7 @@ export default function App() {
       unsubPartnerBacklog();
       unsubMyFocus();
       unsubPartnerFocus();
+      unsubMyRotation();
     };
   }, [userProfile]);
 
@@ -637,6 +674,13 @@ export default function App() {
     setMyBacklogData(data);
     const saved = await persistBacklog(userProfile.name, data);
     setMyBacklogData(saved);
+  };
+
+  const handleUpdateMyRotation = async (data: UserRotationData) => {
+    if (!userProfile) return;
+    setMyRotationData(data);
+    const saved = await persistRotation(userProfile.name, data);
+    setMyRotationData(saved);
   };
 
   const handleSwitchProfile = async () => {
@@ -841,7 +885,11 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-4 sm:pb-6">
+      <main
+        className={`flex-1 w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-4 sm:pb-6 ${
+          activeTab === 'PLANNER' ? 'max-w-[1440px]' : 'max-w-7xl'
+        }`}
+      >
         {(activeTab === 'MY_WEEK' || activeTab === 'PARTNER_WEEK') && (
           <>
             <WeekScheduleBanner
@@ -885,6 +933,13 @@ export default function App() {
             timer={focusTimer}
             pip={documentPiP}
             onUpdateDailyGoal={handleUpdateDailyFocusGoal}
+          />
+        )}
+
+        {activeTab === 'PLANNER' && (
+          <StudyRotationView
+            rotationData={myRotationData || createInitialRotationData(userProfile.name)}
+            onUpdateRotation={handleUpdateMyRotation}
           />
         )}
 

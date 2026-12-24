@@ -58,6 +58,17 @@
         "updated_at": { "type": "string" }
       },
       "required": ["id"]
+    },
+    "RotationData": {
+      "title": "RotationData",
+      "description": "Flexible 7-day study rotation template, active day checklist, and completion history per user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "rotation_data": { "type": "object" },
+        "updated_at": { "type": "string" }
+      },
+      "required": ["id"]
     }
   },
   "firestore": {
@@ -80,6 +91,10 @@
     "/duotracker_focus/{focusKey}": {
       "schema": { "$ref": "#/entities/FocusData" },
       "description": "Real-time daily focus minutes, goals, streaks, and active session presence per user"
+    },
+    "/duotracker_rotation/{rotationKey}": {
+      "schema": { "$ref": "#/entities/RotationData" },
+      "description": "Per-user flexible 7-day study rotation template and daily active checklist"
     }
   }
 }

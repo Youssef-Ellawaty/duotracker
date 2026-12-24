@@ -70,7 +70,7 @@ export interface PastWeekRecord {
   completedAt: string;
 }
 
-export type TabView = 'MY_WEEK' | 'PARTNER_WEEK' | 'FOCUS' | 'HISTORY' | 'HALL_OF_FAME' | 'BACKLOG';
+export type TabView = 'MY_WEEK' | 'PARTNER_WEEK' | 'FOCUS' | 'PLANNER' | 'HISTORY' | 'HALL_OF_FAME' | 'BACKLOG';
 
 export interface FocusDailyRecord {
   date: string; // YYYY-MM-DD (local date)
@@ -153,3 +153,49 @@ export interface SubjectDef {
   iconName: string;
   color: string;
 }
+
+export type RotationItemType = 'LECTURE' | 'PRACTICE' | 'COMBINED' | 'CUSTOM';
+
+export interface RotationItem {
+  id: string;
+  subjectId: string;
+  subjectLabel: string;
+  title: string;
+  type: RotationItemType;
+  durationMinutes?: number; // Optional estimated duration in minutes (e.g., 150 -> 2.5h, 45 -> 45m)
+}
+
+export interface RotationDayTemplate {
+  dayNumber: number; // 1 to 7
+  nickname: string; // Optional editable nickname
+  items: RotationItem[];
+}
+
+export interface DailyTaskItem extends RotationItem {
+  completed: boolean;
+  source: 'TEMPLATE' | 'ONE_OFF';
+  completedAt?: string | null;
+}
+
+export interface CompletedRotationLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  dayNumber: number;
+  completedCount: number;
+  totalCount: number;
+  finishedAt: string;
+}
+
+export interface UserRotationData {
+  userId: string;
+  userName: string;
+  template: RotationDayTemplate[];
+  activeDayNumber: number; // 1..7 currently selected for today
+  activeDateKey: string; // YYYY-MM-DD (5 AM study-day cutoff)
+  dailyTasks: DailyTaskItem[];
+  lastCompletedDayNumber: number | null; // 1..7
+  lastCompletedDate: string | null;
+  completionHistory: CompletedRotationLog[];
+  lastUpdated: string;
+}
+

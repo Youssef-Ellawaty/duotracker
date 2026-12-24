@@ -10,6 +10,7 @@ import {
   LogOut,
   Flame,
   Timer,
+  ListChecks,
 } from 'lucide-react';
 import { TabView, UserProfile } from '../types';
 
@@ -60,6 +61,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       labelAr: 'تركيز',
       labelEn: 'Focus',
       icon: Timer,
+    },
+    {
+      id: 'PLANNER' as TabView,
+      labelAr: 'الجدول',
+      labelEn: 'Plan',
+      icon: ListChecks,
     },
     {
       id: 'BACKLOG' as TabView,
@@ -221,7 +228,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Compact Mobile Bottom Dock */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 surface-nav border-t px-1.5 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-        <div className="grid grid-cols-6 gap-0.5 max-w-xl mx-auto">
+        <div className="grid grid-cols-7 gap-0.5 max-w-xl mx-auto">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

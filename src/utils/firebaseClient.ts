@@ -477,10 +477,59 @@ export async function fetchFocusFromFirebase(focusKey: string): Promise<any | nu
 }
 
 /**
+ * Syncs Flexible 7-Day Study Rotation & Daily Tasks to Firestore
+ */
+export async function syncRotationToFirebase(rotationKey: string, rotationData: any): Promise<boolean> {
+  const db = getFirebaseDb();
+  if (!db) return false;
+
+  try {
+    const docRef = doc(db, 'duotracker_rotation', rotationKey);
+    await setDoc(docRef, {
+      id: rotationKey,
+      rotation_data: rotationData,
+      updated_at: new Date().toISOString(),
+    }, { merge: true });
+    return true;
+  } catch (err) {
+    console.error(`Firebase sync rotation (${rotationKey}) failed:`, JSON.stringify({
+      error: err instanceof Error ? err.message : String(err),
+      operationType: 'write',
+      path: `duotracker_rotation/${rotationKey}`,
+    }));
+    return false;
+  }
+}
+
+/**
+ * Fetches Flexible 7-Day Study Rotation & Daily Tasks from Firestore
+ */
+export async function fetchRotationFromFirebase(rotationKey: string): Promise<any | null> {
+  const db = getFirebaseDb();
+  if (!db) return null;
+
+  try {
+    const docRef = doc(db, 'duotracker_rotation', rotationKey);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+
+    const data = snap.data();
+    return data?.rotation_data || null;
+  } catch (err) {
+    console.warn(`Firebase fetch rotation (${rotationKey}) failed:`, JSON.stringify({
+      error: err instanceof Error ? err.message : String(err),
+      operationType: 'get',
+      path: `duotracker_rotation/${rotationKey}`,
+    }));
+    return null;
+  }
+}
+
+/**
  * Real-time Document Listener via Firestore onSnapshot
  */
 export function subscribeToFirebaseDoc(
-  collectionName: 'duotracker_weeks' | 'duotracker_history' | 'duotracker_profiles' | 'duotracker_backlog' | 'duotracker_focus',
+  collectionName: 'duotracker_weeks' | 'duotracker_history' | 'duotracker_profiles' | 'duotracker_backlog' | 'duotracker_focus' | 'duotracker_rotation',
   docId: string,
   onData: (data: any) => void
 ): Unsubscribe {

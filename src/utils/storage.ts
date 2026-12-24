@@ -1,5 +1,6 @@
-import { PastWeekRecord, RemoteActiveTimerState, UserBacklogData, UserFocusData, UserProfile, WeeklyData } from '../types';
+import { PastWeekRecord, RemoteActiveTimerState, UserBacklogData, UserFocusData, UserProfile, UserRotationData, WeeklyData } from '../types';
 import { getSubjectsForTrack } from '../data/tracks';
+import { normalizeRotationData } from '../data/rotationDefaults';
 import { calculateWeeklyScore } from './scoreCalculator';
 import {
   DEFAULT_DAILY_GOAL_MINUTES,
@@ -15,6 +16,7 @@ import {
   syncWeekToFirebase,
   syncBacklogToFirebase,
   syncFocusToFirebase,
+  syncRotationToFirebase,
   mutateFocusInFirebaseTransaction,
   getServerNowMs,
   fetchPastWeeksFromFirebase,
@@ -22,6 +24,7 @@ import {
   fetchProfileFromFirebase,
   fetchBacklogFromFirebase,
   fetchFocusFromFirebase,
+  fetchRotationFromFirebase,
 } from './firebaseClient';
 
 // حسابان فقط مسموح بهما في التطبيق بالكامل
@@ -438,3 +441,52 @@ export async function updateDailyFocusGoalAtomic(
 
   return res.result ?? null;
 }
+
+// ---------- Flexible 7-Day Study Rotation & Daily Tasks ----------
+
+export const rotationKeyFor = (name: string) => `rotation_${name.replace(/\s+/g, '_')}`;
+
+const rotationLocalStorageKey = (key: string) => `duotracker_rotation_v1_${key}`;
+
+export function readLocalRotationFallback(name: string): UserRotationData | null {
+  try {
+    const raw = localStorage.getItem(rotationLocalStorageKey(rotationKeyFor(name)));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserRotationData;
+    return normalizeRotationData(parsed, name);
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalRotationFallback(name: string, data: UserRotationData): void {
+  try {
+    localStorage.setItem(rotationLocalStorageKey(rotationKeyFor(name)), JSON.stringify(data));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export async function fetchRemoteRotation(name: string): Promise<UserRotationData | null> {
+  const key = rotationKeyFor(name);
+  const remote = await fetchRotationFromFirebase(key);
+  if (remote) {
+    const normalized = normalizeRotationData(remote as UserRotationData, name);
+    writeLocalRotationFallback(name, normalized);
+    return normalized;
+  }
+  return readLocalRotationFallback(name);
+}
+
+export async function persistRotation(name: string, data: UserRotationData): Promise<UserRotationData> {
+  const key = rotationKeyFor(name);
+  const updated: UserRotationData = {
+    ...data,
+    completionHistory: (data.completionHistory || []).slice(0, 30),
+    lastUpdated: new Date().toISOString(),
+  };
+  writeLocalRotationFallback(name, updated);
+  await syncRotationToFirebase(key, updated);
+  return updated;
+}
+
