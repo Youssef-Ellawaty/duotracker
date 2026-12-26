@@ -1,4 +1,4 @@
-import { SubjectGoal } from '../types';
+import { PastWeekRecord, SubjectGoal } from '../types';
 
 export interface ScoreBreakdown {
   totalTarget: number;
@@ -9,6 +9,13 @@ export interface ScoreBreakdown {
   unplannedSessions: number; // sessions on 0-target subjects
   bonusPoints: number; // Total bonus points (5 pts per extra planned + 10 pts per unplanned)
   finalScore: number; // completionRate + bonusPoints
+}
+
+export interface WinnerResult {
+  winnerName: string;
+  winnerScore: number;
+  isTie: boolean;
+  isExactTie: boolean;
 }
 
 export function calculateWeeklyScore(subjectGoals: SubjectGoal[]): ScoreBreakdown {
@@ -63,5 +70,75 @@ export function calculateWeeklyScore(subjectGoals: SubjectGoal[]): ScoreBreakdow
     unplannedSessions,
     bonusPoints,
     finalScore,
+  };
+}
+
+/**
+ * Checks if two partners have an exact tie across final score (base),
+ * completion percentage, and bonus points.
+ */
+export function isExactWeeklyTie(
+  a: Pick<ScoreBreakdown, 'finalScore' | 'completionRate' | 'bonusPoints'>,
+  b: Pick<ScoreBreakdown, 'finalScore' | 'completionRate' | 'bonusPoints'>
+): boolean {
+  return (
+    a.finalScore === b.finalScore &&
+    a.completionRate === b.completionRate &&
+    a.bonusPoints === b.bonusPoints
+  );
+}
+
+/**
+ * Checks whether an archived PastWeekRecord ended in an exact tie
+ * (equal finalScore, completionRate, and bonusPoints) where both partners win.
+ */
+export function isExactTieRecord(
+  record: Pick<PastWeekRecord, 'userMetrics' | 'partnerMetrics' | 'isTie'>
+): boolean {
+  return Boolean(record.isTie) && isExactWeeklyTie(record.userMetrics, record.partnerMetrics);
+}
+
+/**
+ * Determines weekly winner. When finalScore, completionRate, and bonusPoints
+ * are all equal, both partners are declared co-winners.
+ */
+export function determineWeeklyWinner(
+  userName: string,
+  userMetrics: Pick<ScoreBreakdown, 'finalScore' | 'completionRate' | 'bonusPoints'>,
+  partnerName: string,
+  partnerMetrics: Pick<ScoreBreakdown, 'finalScore' | 'completionRate' | 'bonusPoints'>
+): WinnerResult {
+  if (partnerMetrics.finalScore > userMetrics.finalScore) {
+    return {
+      winnerName: partnerName,
+      winnerScore: partnerMetrics.finalScore,
+      isTie: false,
+      isExactTie: false,
+    };
+  }
+
+  if (partnerMetrics.finalScore === userMetrics.finalScore) {
+    if (isExactWeeklyTie(userMetrics, partnerMetrics)) {
+      return {
+        winnerName: `${userName} & ${partnerName}`,
+        winnerScore: userMetrics.finalScore,
+        isTie: true,
+        isExactTie: true,
+      };
+    }
+
+    return {
+      winnerName: userName,
+      winnerScore: userMetrics.finalScore,
+      isTie: true,
+      isExactTie: false,
+    };
+  }
+
+  return {
+    winnerName: userName,
+    winnerScore: userMetrics.finalScore,
+    isTie: false,
+    isExactTie: false,
   };
 }

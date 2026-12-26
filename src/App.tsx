@@ -60,7 +60,7 @@ import {
 } from './utils/focusHelpers';
 import { useFocusTimer } from './hooks/useFocusTimer';
 import { useDocumentPiP } from './hooks/useDocumentPiP';
-import { calculateWeeklyScore } from './utils/scoreCalculator';
+import { calculateWeeklyScore, determineWeeklyWinner } from './utils/scoreCalculator';
 import confetti from 'canvas-confetti';
 
 import { WeekScheduleBanner } from './components/WeekScheduleBanner';
@@ -350,16 +350,12 @@ export default function App() {
             const myMetrics = calculateWeeklyScore(myWeek.subjectGoals || []);
             const partnerMetrics = calculateWeeklyScore(partnerWeek?.subjectGoals || []);
 
-            let winnerName = profile.name;
-            let winnerScore = myMetrics.finalScore;
-            let isTie = false;
-
-            if (partnerMetrics.finalScore > myMetrics.finalScore) {
-              winnerName = profile.partnerName;
-              winnerScore = partnerMetrics.finalScore;
-            } else if (partnerMetrics.finalScore === myMetrics.finalScore) {
-              isTie = true;
-            }
+            const { winnerName, winnerScore, isTie } = determineWeeklyWinner(
+              profile.name,
+              myMetrics,
+              profile.partnerName,
+              partnerMetrics
+            );
 
             const newArchiveRecord: PastWeekRecord = {
               weekId: myWeek.weekId || `week-archive-${myWeek.weekNumber || 1}-${Date.now()}`,
@@ -731,16 +727,12 @@ export default function App() {
     const myMetrics = calculateWeeklyScore(myWeeklyData.subjectGoals);
     const partnerMetrics = calculateWeeklyScore(partnerWeeklyData.subjectGoals);
 
-    let winnerName = userProfile.name;
-    let winnerScore = myMetrics.finalScore;
-    let isTie = false;
-
-    if (partnerMetrics.finalScore > myMetrics.finalScore) {
-      winnerName = userProfile.partnerName;
-      winnerScore = partnerMetrics.finalScore;
-    } else if (partnerMetrics.finalScore === myMetrics.finalScore) {
-      isTie = true;
-    }
+    const { winnerName, winnerScore, isTie } = determineWeeklyWinner(
+      userProfile.name,
+      myMetrics,
+      userProfile.partnerName,
+      partnerMetrics
+    );
 
     const activePeriodName = currentWeekInfo.activePeriod?.name || myWeeklyData.weekTitle;
     const nextWeekNumber = myWeeklyData.weekNumber + 1;

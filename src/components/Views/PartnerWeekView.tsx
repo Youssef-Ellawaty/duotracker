@@ -3,7 +3,7 @@ import { Users, ShieldCheck } from 'lucide-react';
 import { UserProfile, WeeklyData } from '../../types';
 import { SubjectCard } from '../SubjectCard';
 import { NotepadModule } from '../NotepadModule';
-import { calculateWeeklyScore } from '../../utils/scoreCalculator';
+import { calculateWeeklyScore, isExactWeeklyTie } from '../../utils/scoreCalculator';
 import { getTrackForName } from '../../utils/storage';
 
 interface PartnerWeekViewProps {
@@ -22,6 +22,7 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
   const partnerTrack = getTrackForName(userProfile.partnerName, userProfile.partnerTrack);
 
   const scoreDiff = userMetrics.finalScore - partnerMetrics.finalScore;
+  const isExactTie = isExactWeeklyTie(userMetrics, partnerMetrics);
   const totalCombined = userMetrics.finalScore + partnerMetrics.finalScore;
   const userSharePct =
     totalCombined > 0 ? Math.round((userMetrics.finalScore / totalCombined) * 100) : 50;
@@ -111,9 +112,13 @@ export const PartnerWeekView: React.FC<PartnerWeekViewProps> = ({
                 <span className="text-violet-300 tabular-nums">
                   {userProfile.partnerName.split(' ')[0]} متقدم بـ {Math.abs(scoreDiff)} نقطة — سجل جلسات إضافية لتتفوق!
                 </span>
+              ) : isExactTie ? (
+                <span className="text-amber-300 tabular-nums">
+                  تعادل تام في النقاط والنسبة والبونص — نقطة وفوز لكليكما ({userMetrics.finalScore} نقطة)
+                </span>
               ) : (
                 <span className="text-amber-300 tabular-nums">
-                  تعادل تام برصيد {userMetrics.finalScore} نقطة لكل منكما
+                  تعادل في النقاط برصيد {userMetrics.finalScore} نقطة لكل منكما
                 </span>
               )}
             </div>

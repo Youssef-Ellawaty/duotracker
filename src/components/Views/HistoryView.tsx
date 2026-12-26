@@ -7,6 +7,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { PastWeekRecord, UserProfile } from '../../types';
+import { isExactTieRecord } from '../../utils/scoreCalculator';
 import { SubjectIcon } from '../SubjectIcon';
 
 interface HistoryViewProps {
@@ -72,7 +73,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ pastWeeks, userProfile
             const isUser = activeSubTab === 'MY_PAST';
             const metrics = isUser ? week.userMetrics : week.partnerMetrics;
             const targetName = isUser ? week.userMetrics.userName : week.partnerMetrics.partnerName;
-            const isWinner = week.winnerName === targetName;
+            const isExactTie = isExactTieRecord(week);
+            const isWinner = isExactTie || week.winnerName === targetName;
             const isExpanded = expandedWeekId === week.weekId;
 
             return (
@@ -92,7 +94,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ pastWeeks, userProfile
                           <span aria-hidden="true" className="text-slate-600">·</span>
                           <span className="text-amber-300 font-bold inline-flex items-center gap-1">
                             <Crown className="w-3 h-3 text-amber-400" />
-                            Week Winner
+                            {isExactTie ? 'Co-Winner (Tie)' : 'Week Winner'}
                           </span>
                         </>
                       )}

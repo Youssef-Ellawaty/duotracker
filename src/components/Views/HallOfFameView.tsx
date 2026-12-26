@@ -1,6 +1,7 @@
 import React from 'react';
 import { Trophy, Crown, Medal, Sparkles } from 'lucide-react';
 import { PastWeekRecord, UserProfile } from '../../types';
+import { isExactTieRecord } from '../../utils/scoreCalculator';
 import confetti from 'canvas-confetti';
 
 interface HallOfFameViewProps {
@@ -13,8 +14,14 @@ export const HallOfFameView: React.FC<HallOfFameViewProps> = ({ pastWeeks, userP
   let partnerWins = 0;
 
   pastWeeks.forEach((w) => {
-    if (w.winnerName === userProfile.name) userWins++;
-    else if (w.winnerName === userProfile.partnerName) partnerWins++;
+    if (isExactTieRecord(w)) {
+      userWins++;
+      partnerWins++;
+    } else if (w.winnerName === userProfile.name) {
+      userWins++;
+    } else if (w.winnerName === userProfile.partnerName) {
+      partnerWins++;
+    }
   });
 
   const totalTitles = userWins + partnerWins;
@@ -113,7 +120,8 @@ export const HallOfFameView: React.FC<HallOfFameViewProps> = ({ pastWeeks, userP
         ) : (
           <div className="glass-panel rounded-2xl divide-y divide-slate-800/80 overflow-hidden">
             {pastWeeks.map((week) => {
-              const isUserWinner = week.winnerName === userProfile.name;
+              const isExactTie = isExactTieRecord(week);
+              const isUserWinner = !isExactTie && week.winnerName === userProfile.name;
 
               return (
                 <div
@@ -136,8 +144,12 @@ export const HallOfFameView: React.FC<HallOfFameViewProps> = ({ pastWeeks, userP
                         <h4 className="text-sm sm:text-base font-extrabold text-white">
                           {week.winnerName}
                         </h4>
-                        {isUserWinner && (
-                          <span className="text-[11px] font-bold text-emerald-400">· You</span>
+                        {isExactTie ? (
+                          <span className="text-[11px] font-bold text-emerald-400">· Both (+1)</span>
+                        ) : (
+                          isUserWinner && (
+                            <span className="text-[11px] font-bold text-emerald-400">· You</span>
+                          )
                         )}
                       </div>
                     </div>

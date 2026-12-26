@@ -1,6 +1,7 @@
 import React from 'react';
 import { Crown, ChevronLeft } from 'lucide-react';
 import { PastWeekRecord } from '../types';
+import { isExactTieRecord } from '../utils/scoreCalculator';
 import confetti from 'canvas-confetti';
 
 interface ChampionBannerProps {
@@ -20,7 +21,8 @@ export const ChampionBanner: React.FC<ChampionBannerProps> = ({ latestWeek, onOp
     });
   };
 
-  const isUserWinner = latestWeek.winnerName === latestWeek.userMetrics.userName;
+  const isExactTie = isExactTieRecord(latestWeek);
+  const isUserWinner = isExactTie || latestWeek.winnerName === latestWeek.userMetrics.userName;
 
   return (
     <div className="mb-5 rounded-2xl glass-card-amber px-4 py-3.5 sm:px-5 sm:py-4 transition-colors duration-150">
@@ -38,7 +40,7 @@ export const ChampionBanner: React.FC<ChampionBannerProps> = ({ latestWeek, onOp
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-amber-300/90">
-              <span>Previous Champion</span>
+              <span>{isExactTie ? 'Previous Champions' : 'Previous Champion'}</span>
               <span aria-hidden="true" className="text-slate-600">·</span>
               <span className="text-slate-400 truncate">{latestWeek.weekTitle}</span>
             </div>
@@ -50,8 +52,12 @@ export const ChampionBanner: React.FC<ChampionBannerProps> = ({ latestWeek, onOp
               <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
                 {latestWeek.winnerScore} pts
               </span>
-              {isUserWinner && (
-                <span className="text-[11px] font-bold text-emerald-400">· You Won</span>
+              {isExactTie ? (
+                <span className="text-[11px] font-bold text-emerald-400">· Both Won (+1)</span>
+              ) : (
+                isUserWinner && (
+                  <span className="text-[11px] font-bold text-emerald-400">· You Won</span>
+                )
               )}
             </div>
           </div>
